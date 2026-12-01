@@ -1,0 +1,168 @@
+AI Image Studio — Android native dependency notices
+===================================================
+
+This notice covers the Android JVM/JNI dependency inputs identified for the
+arm64-v8a public preview, including prebuilt React Native and Hermes binaries.
+JS notices are generated separately and do not replace this notice.
+
+Basis: public Android app dependency declarations and ABI configuration,
+cross-checked with the existing Android Gradle Plugin preview SDK dependency
+metadata for a build with the same six direct library coordinates, local
+Maven artifacts/POMs, and upstream sources. The inventory identifies resolved
+build inputs; it does not by itself establish exactly which bytes or symbols
+are present in a particular APK. Test/build-only dependencies are not included.
+Metadata-only coordinates are noted below.
+
+Full license and notice texts: native-dependency-licenses.txt (same directory).
+
+Resolved Maven inputs
+---------------------
+Grouped artifacts below use the indicated Maven group and version. For each
+coordinate, the exact release files and POM can be found by substituting
+<group with dots replaced by slashes>/<artifact>/<version>/ into:
+  Google Maven (AndroidX): https://dl.google.com/dl/android/maven2/
+  Maven Central (others): https://repo.maven.apache.org/maven2/
+
+Direct dependencies are marked [direct].
+
+MIT — React Native / Hermes
+  com.facebook.react:react-android:0.76.9 [direct]
+  com.facebook.react:hermes-android:0.76.9 [direct]
+  https://github.com/facebook/react-native/tree/v0.76.9
+  https://github.com/facebook/hermes/tree/5b4aa20c719830dcf5684832b89a6edb95ac3d64
+  Hermes revision: React Native v0.76.9 packages/react-native/sdks/.hermesversion
+  pins hermes-2024-11-12-RNv0.76.2-5b4aa20c719830dcf5684832b89a6edb95ac3d64.
+  The embedded third-party portions have additional notices below.
+
+MIT — Fresco
+  com.facebook.fresco, all 3.2.0:
+    fresco, soloader, fbcore, ui-common, middleware, drawee, imagepipeline,
+    imagepipeline-base, imagepipeline-native, memory-type-ashmem,
+    memory-type-native, memory-type-java, nativeimagefilters,
+    nativeimagetranscoder, imagepipeline-okhttp3, animated-gif [direct],
+    animated-base, vito-options, animated-drawable, vito-renderer,
+    animated-webp [direct], webpsupport
+  https://github.com/facebook/fresco/tree/v3.2.0
+  The embedded third-party portions have additional notices below.
+
+Apache License 2.0 — fbjni / SoLoader
+  com.facebook.fbjni:fbjni:0.6.0
+  com.facebook.soloader (0.12.1): annotation, nativeloader, soloader
+  https://github.com/facebookincubator/fbjni/tree/v0.6.0
+  https://github.com/facebook/SoLoader/tree/v0.12.1
+
+MIT — Infer annotations / Yoga proguard annotations
+  com.facebook.infer.annotation:infer-annotation:0.18.0
+  com.facebook.yoga:proguard-annotations:1.19.0
+  https://repo.maven.apache.org/maven2/com/facebook/infer/annotation/infer-annotation/0.18.0/infer-annotation-0.18.0.pom
+  Infer's release POM specifies MIT; the companion uses the upstream MIT text.
+  An exact Infer source tag for this Maven release was not confirmed.
+  https://github.com/facebook/yoga/tree/v1.19.0
+  The Maven Yoga annotation version is distinct from Yoga C++ in React Native.
+
+BSD 3-Clause — Bolts Tasks
+  com.parse.bolts:bolts-tasks:1.4.0
+  https://github.com/BoltsFramework/Bolts-Android/tree/1.4.0
+
+Apache License 2.0 — OkHttp / Okio / Jackson / Guava ListenableFuture
+  com.squareup.okhttp3 (4.9.2): okhttp [direct], okhttp-urlconnection
+  com.squareup.okio:okio:2.9.0
+  com.fasterxml.jackson.core:jackson-core:2.18.3 [direct]
+  com.fasterxml.jackson:jackson-bom:2.18.3 (BOM; no executable library)
+  com.google.guava:listenablefuture:1.0
+  https://github.com/square/okhttp/tree/parent-4.9.2
+  https://github.com/square/okio/tree/parent-2.9.0
+  https://github.com/FasterXML/jackson-core/tree/jackson-core-2.18.3
+  The bundled OkHttp Public Suffix List has its own distribution notice.
+  Jackson Core's packaged META-INF/LICENSE and META-INF/NOTICE are reproduced.
+
+Apache License 2.0 — Kotlin, Kotlin Coroutines and JetBrains annotations
+  org.jetbrains:annotations:13.0
+  org.jetbrains.kotlin:
+    kotlin-stdlib:1.9.25, kotlin-stdlib-common:1.9.25 (metadata),
+    kotlin-stdlib-jdk7:1.8.21, kotlin-stdlib-jdk8:1.8.21,
+    kotlin-annotations-jvm:1.3.72
+  org.jetbrains.kotlinx (1.6.1): kotlinx-coroutines-android,
+    kotlinx-coroutines-core (root module), kotlinx-coroutines-core-jvm,
+    kotlinx-coroutines-bom (BOM; no executable library)
+  https://github.com/JetBrains/kotlin/tree/v1.9.25
+  https://github.com/JetBrains/kotlin/tree/v1.8.21
+  https://github.com/JetBrains/kotlin/tree/v1.3.72
+  https://github.com/Kotlin/kotlinx.coroutines/tree/1.6.1
+
+Apache License 2.0 — AndroidX (Android Open Source Project)
+  androidx.activity:activity:1.6.0
+  androidx.annotation (1.6.0): annotation (root module), annotation-jvm
+  androidx.annotation:annotation-experimental:1.3.0
+  androidx.appcompat (1.6.1): appcompat, appcompat-resources
+  androidx.arch.core (2.1.0): core-common, core-runtime
+  androidx.autofill:autofill:1.1.0
+  androidx.collection:collection:1.1.0
+  androidx.concurrent:concurrent-futures:1.0.0
+  androidx.core (1.9.0): core, core-ktx
+  androidx.cursoradapter:cursoradapter:1.0.0
+  androidx.customview:customview:1.0.0
+  androidx.drawerlayout:drawerlayout:1.0.0
+  androidx.emoji2 (1.2.0): emoji2, emoji2-views-helper
+  androidx.fragment:fragment:1.3.6
+  androidx.interpolator:interpolator:1.0.0
+  androidx.lifecycle (2.5.1): lifecycle-common, lifecycle-livedata-core,
+    lifecycle-runtime, lifecycle-viewmodel, lifecycle-viewmodel-savedstate
+  androidx.lifecycle:lifecycle-livedata:2.0.0
+  androidx.lifecycle:lifecycle-process:2.4.1
+  androidx.loader:loader:1.0.0
+  androidx.resourceinspection:resourceinspection-annotation:1.0.1
+  androidx.savedstate:savedstate:1.2.0
+  androidx.startup:startup-runtime:1.1.1
+  androidx.swiperefreshlayout:swiperefreshlayout:1.1.0
+  androidx.tracing:tracing:1.1.0
+  androidx.vectordrawable (1.1.0): vectordrawable, vectordrawable-animated
+  androidx.versionedparcelable:versionedparcelable:1.1.1
+  androidx.viewpager:viewpager:1.0.0
+  Exact POM/AAR/source coordinates: Google Maven (see above).
+
+Other annotations
+  javax.inject:javax.inject:1 — Apache License 2.0
+  com.google.code.findbugs:jsr305:3.0.2 — the exact Maven POM declares
+    Apache-2.0; the FindBugs upstream notice for the JSR-305 reference
+    implementation identifies the New BSD license. Both sets of terms are
+    provided for reference; the artifact's conflicting metadata is unresolved.
+    https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom
+
+Native third-party code in prebuilt Android artifacts
+---------------------------------------------------
+The React Native v0.76.9 Android version catalog and ReactAndroid CMake/source
+files identify the following native inputs under or linked into React Native:
+  Boost 1.83.0                 Boost Software License 1.0
+  Double Conversion 1.1.6     BSD 3-Clause
+  fast_float 6.1.4             Apache-2.0 OR MIT OR BSL-1.0 (upstream options)
+  fmt 11.0.2                   MIT (upstream license includes exception)
+  Folly 2024.10.14.00          Apache License 2.0
+  glog 0.3.5                   BSD 3-Clause
+  Yoga C++                     MIT, vendored React Native v0.76.9 snapshot
+  https://github.com/facebook/react-native/blob/v0.76.9/packages/react-native/gradle/libs.versions.toml
+  https://github.com/facebook/react-native/tree/v0.76.9/packages/react-native/ReactAndroid/src/main/jni/third-party
+  https://github.com/facebook/react-native/tree/v0.76.9/packages/react-native/ReactCommon/yoga
+  GoogleTest is a test input, not listed as a shipping dependency.
+
+Additional attribution and verification limits:
+  - Hermes: upstream notices include the bundled LLVH, regex, dtoa and zip
+    code (vendored snapshots at the Hermes revision above), plus ICU
+    declarations. Not every upstream component is an Android runtime input.
+  - Fresco: v3.2.0 gradle.properties and the native Gradle files specify GIFLIB
+    5.2.1 (MIT), libwebp 1.3.2 (BSD 3-Clause plus patent grant), libpng 1.6.37
+    (libpng license), and libjpeg-turbo 2.1.5.1 (IJG, BSD 3-Clause and zlib terms).
+    This software is based in part on the work of the Independent JPEG Group.
+    https://github.com/facebook/fresco/blob/v3.2.0/gradle.properties
+    https://sourceforge.net/projects/giflib/files/giflib-5.2.1.tar.gz/
+    https://github.com/webmproject/libwebp/tree/v1.3.2
+    https://github.com/pnggroup/libpng/tree/v1.6.37
+    https://github.com/libjpeg-turbo/libjpeg-turbo/tree/2.1.5.1
+  - Cached arm64 AAR inputs include libc++_shared.so in both React Native and
+    fbjni. React Native's catalog declares Android NDK 26.1.10909125; the
+    exact packaged shared-library producer/version is not established by
+    the Gradle graph alone. LLVM/Android NDK notices are included separately.
+  - Neither the recorded Maven dependency graph nor the app's JS source map
+    proves full binary provenance, pruning, code-level attribution, or the
+    exact contents of a future release. Re-check the final artifact if the
+    dependency graph, ABI, variant, or prebuilt libraries change.

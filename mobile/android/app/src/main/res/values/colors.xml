@@ -1,0 +1,6 @@
+<resources>
+    <!-- Match the A workbench before the bundled Hermes screen draws its first frame. -->
+    <color name="studio_background">#E7EFE6</color>
+    <color name="studio_accent">#275F4E</color>
+    <bool name="studio_light_status">true</bool>
+</resources>

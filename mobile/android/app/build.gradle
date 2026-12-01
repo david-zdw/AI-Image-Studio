@@ -1,0 +1,86 @@
+plugins { id 'com.android.application' }
+
+// Self-builds use the local debug key. Published previews use a separate, externally stored key.
+final publishStore = System.getenv('STUDIO_PUBLIC_KEYSTORE')
+final publishPassword = System.getenv('STUDIO_PUBLIC_STORE_PASSWORD')
+final publishAlias = System.getenv('STUDIO_PUBLIC_KEY_ALIAS')
+final publishKeyPassword = System.getenv('STUDIO_PUBLIC_KEY_PASSWORD')
+final signingValues = [publishStore, publishPassword, publishAlias, publishKeyPassword]
+if (signingValues.any { it } && !signingValues.every { it }) {
+    throw new GradleException('Set all four STUDIO_PUBLIC_* signing variables or leave them all unset.')
+}
+// A Java-only host for prebuilt RN/Hermes AARs; no NDK, Google Play services, or dev server.
+android {
+    signingConfigs {
+        if (publishStore) {
+            publicDistribution {
+                storeFile file(publishStore)
+                storePassword publishPassword
+                keyAlias publishAlias
+                keyPassword publishKeyPassword
+            }
+        }
+    }
+    namespace 'studio.imagelab.mobile'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'studio.imagelab.mobile'
+        minSdk 24
+        targetSdk 34
+        versionCode 15
+        versionName '0.14.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildTypes {
+        release { minifyEnabled false }
+        preview {
+            initWith release
+            matchingFallbacks = ['release']
+            // Public builds install alongside the original personal preview; no private data migration.
+            applicationIdSuffix '.publicpreview'
+            versionNameSuffix '-public-preview'
+            signingConfig publishStore ? signingConfigs.publicDistribution : signingConfigs.debug
+            debuggable false
+        }
+    }
+    sourceSets.main.java.srcDir '../../native-studio/src/main/java'
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/studioBundle/assets')
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('generated/studioBundle/res')
+    packaging {
+        // Let PackageManager extract the selected ABI. RN's direct-APK lookup can
+        // choose x86_64 on ARM translation hosts even when the app ABI is arm64.
+        jniLibs.useLegacyPackaging = true
+        resources.excludes += ['META-INF/DEPENDENCIES']
+        resources.merges += ['META-INF/LICENSE.md','META-INF/NOTICE.md']
+    }
+}
+
+def mobileRoot = rootProject.projectDir.parentFile
+final bundle = tasks.register('bundleStudioJs', Exec) {
+    workingDir mobileRoot
+    inputs.files(fileTree(mobileRoot) { include 'App.js','index.js','src/**','assets/**','package-lock.json','*.config.js','tools/bundle-android.cjs','tools/npm-notices.cjs','tools/verify-bundle-sources.cjs' })
+    // Standalone packages: make fresh Metro/Hermes output even for edits which
+    // retain a previous size and mtime. The rest of the build stays incremental.
+    outputs.upToDateWhen { false }
+    outputs.dir(layout.buildDirectory.dir('generated/studioBundle'))
+    commandLine 'node', new File(mobileRoot,'tools/bundle-android.cjs').absolutePath
+}
+tasks.named('preBuild') { dependsOn(bundle) }
+
+dependencies {
+    implementation 'com.facebook.react:react-android:0.76.9'
+    implementation 'com.facebook.react:hermes-android:0.76.9'
+    implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.18.3'
+    implementation 'com.facebook.fresco:animated-gif:3.2.0'
+    implementation 'com.facebook.fresco:animated-webp:3.2.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.9.2'
+    testImplementation 'com.squareup.okhttp3:okhttp-tls:4.9.2'
+}
+// No device or private account required. Keep Android runtime fixtures on the official Maven repository.
+android.testOptions.unitTests.all { systemProperty 'robolectric.dependency.repo.url','https://repo.maven.apache.org/maven2'; maxHeapSize='1300m' }
+

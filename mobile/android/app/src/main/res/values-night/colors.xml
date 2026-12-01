@@ -1,0 +1,5 @@
+<resources>
+    <color name="studio_background">#14241F</color>
+    <color name="studio_accent">#A8D1AD</color>
+    <bool name="studio_light_status">false</bool>
+</resources>

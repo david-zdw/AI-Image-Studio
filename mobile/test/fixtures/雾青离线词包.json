@@ -1,0 +1,24 @@
+{
+  "id": "mist-notebook",
+  "kind": "prompts",
+  "name": "雾青手记 · 离线试用",
+  "author": "生图工作台",
+  "items": [
+    {
+      "id": "mountain-light",
+      "title": "只提亮山脊",
+      "category": "局部修图",
+      "prompt": "让日落的暖光只落在左侧峰顶，保留远山冷灰的层次与云海的柔软质感。不要改变山体轮廓。",
+      "ratio": "16:9",
+      "tags": ["山景", "雾青"]
+    },
+    {
+      "id": "rainy-window",
+      "title": "雨后窗边",
+      "category": "静物",
+      "prompt": "雨后的窗边，一只灰青色陶杯放在素纸上。用柔和侧光呈现杯沿和纸纹，留出安静的负空间。",
+      "ratio": "3:2",
+      "tags": ["静物", "自然光"]
+    }
+  ]
+}

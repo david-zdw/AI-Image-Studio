@@ -1,0 +1,12 @@
+// Design tokens for app-owned RN surfaces. Persistent selection keys stay mist/slate/sand.
+const schemes = {
+  mist: {tone:'mist', top:['#ebf1fe','#1d222c'], bg:['#f0f4fd','#1c1f28'], paper:['#fbfcff','#232730'], sheet:['#f6f9fe','#232832'], smoke:'#292e39', shadow:'#0b152d', panel:['#eef1f9','#272c36'], ink:['#1e232e','#e6e9f0'], muted:['#4f5562','#b6bbc5'], hint:['#646974','#9a9ea9'], line:['#dce0e8','#343841'], primary:['#4b67b4','#97b1f0'], onPrimary:['#ffffff','#121c34'], pressed:['#3d569d','#859edc'], soft:['#dee8ff','#2e3c5f'], onSoft:['#213262','#d8e1f6']},
+  slate: {tone:'daiqing', top:['#e7f3fb','#1a232a'], bg:['#edf5fb','#192026'], paper:['#fafcfe','#22292e'], sheet:['#f5fafd','#202930'], smoke:'#253037', shadow:'#001928', panel:['#ecf2f7','#252d33'], ink:['#1a252c','#e4eaef'], muted:['#4c5660','#b3bdc4'], hint:['#626b73','#97a0a8'], line:['#d9e1e6','#323b41'], primary:['#236185','#8cb9d7'], onPrimary:['#ffffff','#0d1f2b'], pressed:['#145071','#79a6c4'], soft:['#dbeaf5','#274152'], onSoft:['#123950','#d5e3ed']},
+  sand: {tone:'amber', top:['#f7f0e7','#27211a'], bg:['#f8f3ed','#231f18'], paper:['#fdfcfa','#2d2824'], sheet:['#fbf8f5','#2d2720'], smoke:'#332d25', shadow:'#201302', panel:['#f3efe9','#302b27'], ink:['#28221a','#ece8e4'], muted:['#5b554e','#c2bbb2'], hint:['#6f6860','#a59d96'], line:['#e4dfd9','#403932'], primary:['#8d6636','#ccac87'], onPrimary:['#ffffff','#271a0c'], pressed:['#7a5528','#b99975'], soft:['#f2e6d9','#4c3a25'], onSoft:['#483011','#eadfd3']},
+};
+export function goTheme(palette='mist',dark=false){
+  const p=Object.prototype.hasOwnProperty.call(schemes,palette)?schemes[palette]:schemes.mist,i=Number(!!dark);
+  const primary=p.primary[i],onPrimary=p.onPrimary[i],sheet=p.sheet[i];
+  const pane=dark?'#ffffff0d':'#ffffff9e',pill=dark?'#ffffff0f':'#ffffff8c',chrome=dark?p.smoke+'b8':'#ffffffb3';
+  return {tone:p.tone,dark:!!dark,top:p.top[i],bg:p.bg[i],paper:p.paper[i],sheet,panel:p.panel[i],glass:pane,dock:chrome,ink:p.ink[i],muted:p.muted[i],hint:p.hint[i],line:p.line[i],rim:dark?'#ffffff1f':'#ffffffd9',accent:primary,primaryInk:onPrimary,accentInk:onPrimary,pressed:p.pressed[i],on:p.soft[i],onSoft:p.onSoft[i],warn:dark?'#e6be95':'#815524',red:dark?'#e69089':'#a54743',heart:dark?'#f7a3b5':'#ae3656',veil:dark?'#0000007a':p.shadow+'52',acrylicPanel:pane,acrylicSheet:sheet+(dark?'db':'d1'),acrylicDock:chrome,acrylicButton:pill,acrylicEdge:dark?'#ffffff14':p.shadow+'12',acrylicRim:dark?'#ffffff1a':'#ffffffbb'};
+}
