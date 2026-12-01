@@ -29,4 +29,30 @@
 
 **与原试用版并排安装。** 公开版包名为 `studio.imagelab.mobile.publicpreview`，不是旧试用版的覆盖更新；不会迁移或删除旧版作品、草稿和 Key。下载 APK 前，可核对发布页提供的 SHA-256。
 
-[桌面插件](https://github.com/david-zdw/dsh-image-studio)是独立项目。本项目不是 DeepSeek、任何生图服务商或 DSH Go 的官方客户端。
+## 致谢
+
+感谢以下作者、整理者和社区贡献者。这里参照[桌面插件的致谢](https://github.com/david-zdw/dsh-image-studio/blob/11eaa07e30dcd85f94da1c1cc27884c182a45ee8/README.md#致谢)，按 Android 版的实际用法列出原作；收录或提供入口不改变原作品的版权。
+
+**图库与提示词 · 打开对应来源时在线读取**
+
+| 资源 | 感谢与出处 |
+| --- | --- |
+| AI 角色参考图库（姿势／服装／人像） | 感谢原图库作者 **ギア（@giaaibusi）** 和中文版维护者 **anhao**：[中文图库](https://ai-pose-gallery.anhao.app/) · [汉化项目与原站说明](https://github.com/anhao/ai-pose-gallery-zh)。 |
+| NavXD 提示词库 | 感谢 **NavXD** 及发布案例的创作者：[图像提示词库](https://navxd.com/prompt-template-library?cat=image)。 |
+| GPT-Image2 Prompt Gallery | 感谢**苍何（freestylefly）**与案例原作者：[画廊](https://gpt-image2.canghe.ai/#gallery) · [项目与上游致谢](https://github.com/freestylefly/awesome-gpt-image-2)。 |
+| UPMA Prompt Atlas | 感谢 **UPMA** 与案例贡献者：[灵感图谱](https://www.upma.cn/image-prompts)。 |
+| 墨图 AI | 感谢**墨图 AI** 与原帖作者：[AI 绘画提示词库](https://motuart.com/prompts)。 |
+
+**可选资源包 · 不随安装包分发**
+
+- 感谢**黑鹤**整理 ComfyUI 风格提示词与情绪卡：[整理者提供的原始资源](https://pan.quark.cn/s/8e9f47e61174) · [可选资源包 v2](https://github.com/david-zdw/dsh-image-studio/releases/tag/comfyui-pack-v2)。
+- 感谢 **yang0** 创作手绘风格、版式与配色库：[handraw-style 原项目](https://github.com/yang0/handraw-style) · [可选资源包 v1](https://github.com/david-zdw/dsh-image-studio/releases/tag/handraw-pack-v1)。
+
+**移植、设计与随包素材**
+
+- 感谢 **David** 的[桌面生图工作台](https://github.com/david-zdw/dsh-image-studio)提供通道规则和资源适配；感谢 [Open Storyboard Canvas（ganbo-gab）](https://github.com/ganbo-gab/open-storyboard-canvas) 及其上游 [Storyboard-Copilot（痕继痕迹 / henjicc）](https://github.com/henjicc/Storyboard-Copilot)。桌面插件参考了其分镜工具，Agnes 通道沿用了请求约定。**Android 公开版的 15 条分镜等示例和 30 条风格／情绪示例均为本项目另写**，不是上述第三方词库的摘录。
+- 感谢 [DSH Go（ccch1mneyyy）](https://github.com/ccch1mneyyy/dsh-Go/tree/f1e83213f41564decb1d544be84cc0ffd20db632) 和 [PiPilot（CikeSeven）](https://github.com/CikeSeven/pi_pilot) 提供面板与动效参考；感谢 [Lucide](https://github.com/lucide-icons/lucide/blob/0.468.0/icons/heart.svg) 与 [Feather（Cole Bemis）](https://github.com/feathericons/feather) 提供收藏心形图标的设计来源。
+- 感谢在 Unsplash 分享[山景原照](https://images.unsplash.com/photo-1506905925346-21bda4d32df4)的摄影师。这是 APK 内置的示例照片，不是模型出图；原图地址已核对，摄影师姓名尚未核实（[使用许可](https://unsplash.com/license)）。上面的窗边静物则是[本项目离线绘制的镜头示意图](mobile/tools/lens-preview/CREDITS.md)。
+- 感谢 [React Native](https://github.com/facebook/react-native)、[Hermes](https://github.com/facebook/hermes) 及其他开源项目。参见[完整素材致谢与许可范围](docs/CREDITS.md)和[开源依赖逐项地址](docs/DEPENDENCIES.md)。
+
+本项目不是 DeepSeek、任何生图服务商或 DSH Go 的官方客户端。
