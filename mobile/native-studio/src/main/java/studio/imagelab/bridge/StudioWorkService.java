@@ -32,10 +32,10 @@ public final class StudioWorkService extends Service {
         if(!stopSelfResult(lastStart))return false;
         stopForeground(STOP_FOREGROUND_REMOVE);return true;
     }
-    static void start(Context app){
+    static boolean start(Context app){
         Intent intent=new Intent(app,StudioWorkService.class);
-        try{if(Build.VERSION.SDK_INT>=26)app.startForegroundService(intent);else app.startService(intent);}
-        catch(RuntimeException restricted){/* System policy refused promotion; the existing process job still runs. */}
+        try{return (Build.VERSION.SDK_INT>=26?app.startForegroundService(intent):app.startService(intent))!=null;}
+        catch(RuntimeException restricted){return false;/* Keep process work; permit the next foreground retry. */}
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         lastStart=startId;
@@ -65,7 +65,7 @@ public final class StudioWorkService extends Service {
         Intent open=getPackageManager().getLaunchIntentForPackage(getPackageName());
         if(open!=null)b.setContentIntent(PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
         return b.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("正在处理作品")
-                .setContentText("可以切换应用，完成后将在工作台显示。")
+                .setContentText("长任务可在后台继续；出图后自动保存到工作台。")
                 .setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
     }
     @Override public IBinder onBind(Intent intent){return null;}

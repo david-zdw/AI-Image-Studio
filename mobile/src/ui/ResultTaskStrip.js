@@ -82,9 +82,10 @@ function TaskCard({row,open,onToggle,onPrimary,onCancel,onResume,busy,stackActio
     </View>}
     {problem&&<Text accessibilityLiveRegion="polite" style={[Type.caption,s.problem,{color:t.red}]}>{problem}</Text>}
     {open&&<View style={s.detail} testID={`results-expanded-${row.key}`}>
+      {row.diagnostic&&<Text style={[Type.body,{color:t.ink}]}>{[row.diagnostic.label,row.diagnostic.code,row.diagnostic.reason].filter(Boolean).join('\n')}</Text>}
       <Text style={[Type.body,{color:t.ink}]}>{row.detail}</Text>
       {!!row.remoteId&&<Text selectable style={[Type.caption,{color:t.muted}]}>服务商单号：{row.remoteId}</Text>}
-      {!!preview&&<Text style={[Type.caption,{color:t.muted}]}>{preview}</Text>}
+      {!!preview&&<Text style={[Type.caption,{color:t.muted}]} numberOfLines={3}>{preview}</Text>}
       {!!metadata&&<Text style={[Type.caption,{color:t.muted}]}>{metadata}</Text>}
     </View>}
   </View>;

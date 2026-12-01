@@ -94,7 +94,8 @@ final class Journal {
     }
     static JSONObject jobView(JSONObject receipt,boolean active)throws JSONException{
         JSONObject view=new JSONObject();
-        copyScalars(receipt,view,"id","phase","provider","startedAt","requestMs","error");
+        copyScalars(receipt,view,"id","phase","provider","startedAt","requestMs");
+        JobFailure.view(receipt,view);
         String remote=receipt.optString("remoteId");
         if(RemoteReply.validId(remote))view.put("remoteId",remote); // No signed URL or credential crosses the bridge.
         view.put("meta",generationMeta(receipt.optJSONObject("meta"),receipt.optString("provider")));
@@ -102,14 +103,16 @@ final class Journal {
                 .put("autoBlocked",JobLedger.autoBlocked(receipt));
         return view;
     }
-    JSONObject state()throws Exception{return state(Collections.emptySet());}
-    JSONObject state(Set<String> active)throws Exception{synchronized(p){
+    JSONObject state()throws Exception{return state(Collections.emptySet(),Collections.emptySet());}
+    JSONObject state(Set<String> active,Set<String> delayed)throws Exception{synchronized(p){
         JSONObject legacy=pending(), pendingView=legacy==null?null:jobView(legacy,false);
         JSONArray all=jobsLocked(), views=new JSONArray();
         for(int i=0;i<all.length();i++){
             JSONObject row=all.getJSONObject(i);String id=row.getString("id");boolean running=active.contains(id);
             if(!running)row=JobLedger.recover(row,files.hasJobMedia(id));
-            JSONObject view=jobView(row,running);views.put(view);
+            JSONObject view=jobView(row,running);
+            if(delayed.contains(id))view.put("retryScheduled",true);
+            views.put(view);
             if(pendingView==null){pendingView=new JSONObject(view.toString());if(JobLedger.DOWNLOADING.equals(view.optString("phase")))pendingView.put("phase","download");}
         }
         return new JSONObject().put("history",list()).put("jobs",views).put("pending",pendingView==null?JSONObject.NULL:pendingView)

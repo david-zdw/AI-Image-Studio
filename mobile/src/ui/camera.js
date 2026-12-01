@@ -1,3 +1,5 @@
+import {splitPromptCommandTail,appendBeforePromptCommands} from './promptCommands.js';
+
 // Mobile wording for the desktop studio's virtual-camera choices. These are optical
 // directions in the prompt, not promises about EXIF metadata or physical hardware.
 export const bodies=[['arri','阿莱 Mini LF','ARRI Alexa Mini LF','保留肤色层次，使高光柔和过渡'],['canon','佳能 C500 Mk II','Canon C500 Mark II','呈现暖而自然的肤色与全画幅质感'],['sony','索尼 Venice 2','Sony Venice 2','保持干净的暗部和现代色彩'],['red','RED 科莫多 6K','RED Komodo 6K','突出细节与清晰的动态轮廓'],['pana','潘那维申 DXL2','Panavision DXL2','呈现有机的高光与大画幅电影质感'],['bmd','黑魔法 URSA 12K','Blackmagic URSA Cine 12K','保留丰富的中间调与电影层次']];
@@ -8,7 +10,11 @@ export function lensInfo(value={}){const d={...baseLens,...value};if(!d.enabled)
 export function applyLensText(prompt,oldLens,newLens){
   const old=lensInfo(oldLens).line, line=lensInfo(newLens).line;
   // Remove only a still-verbatim generated line. A user's rewritten directions stay.
-  const parts=String(prompt||'').split('\n').filter(v=>!old||v!==old);
-  const head=parts.join('\n').trimEnd();
-  return [head,line&&!parts.includes(line)?line:''].filter(Boolean).join('\n');
+  const raw=String(prompt||''), {body,suffix}=splitPromptCommandTail(raw);
+  const parts=body.split('\n'), kept=parts.filter(v=>!old||v!==old);
+  const needsLine=!!line&&!kept.includes(line);
+  if(kept.length===parts.length&&!needsLine)return raw;
+  const head=kept.join('\n').trimEnd();
+  const base=head?head+suffix:suffix.trimStart();
+  return needsLine?appendBeforePromptCommands(base,head?'\n'+line:line):base;
 }

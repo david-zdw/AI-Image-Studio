@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {AccessibilityInfo,findNodeHandle,Keyboard,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {AccessibilityInfo,findNodeHandle,Keyboard,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {DialogActionKey} from './FloatingActionKey';
 import {GoSheet,useGoSheetActionGuard} from './GoSheet';
 import {Frost,Type,useInk} from './kit';
 
@@ -49,32 +50,25 @@ function DialogContent({entry,cancel,confirm}){
     });
     return()=>cancelAnimationFrame(frame);
   },[active]);
-  return <ScrollView keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.content}>
+  return <DialogFrame actions={<>
+    {!notice&&<DialogActionKey label={cancelLabel} testID="app-dialog-cancel" onPress={cancel}/>}
+    <DialogActionKey label={confirmLabel} testID="app-dialog-confirm" onPress={confirm} primary destructive={destructive}/>
+  </>}>
     <View ref={title} accessible accessibilityRole="header" accessibilityLabel={[heading,message].filter(Boolean).join('。')}>
       <Text testID="app-dialog-title" style={[Type.title,{color:t.ink}]}>{heading}</Text>
       {!!message&&<Text testID="app-dialog-message" style={[Type.body,s.message,{color:t.muted}]}>{message}</Text>}
     </View>
-    <View style={s.actions}>
-      {!notice&&<DialogButton label={cancelLabel} id="app-dialog-cancel" onPress={cancel}/>}
-      <DialogButton label={confirmLabel} id="app-dialog-confirm" onPress={confirm} primary destructive={destructive}/>
-    </View>
+  </DialogFrame>;
+}
+
+// Keep both the copy and the action row reachable in a short window at large text sizes.
+export function DialogFrame({children,actions}){
+  return <ScrollView keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.content}>
+    {children}<View style={s.actions}>{actions}</View>
   </ScrollView>;
 }
 
-function DialogButton({label,id,onPress,primary=false,destructive=false}){
-  const t=useInk(),active=useGoSheetActionGuard();
-  const color=destructive?t.red:primary?t.primaryInk:t.ink;
-  const backgroundColor=destructive?(t.dark?'#452b31':'#f9e9ea'):primary?t.accent:t.panel;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} testID={id}
-    onPress={()=>{if(active())onPress();}}
-    style={({pressed})=>[s.button,{backgroundColor:pressed&&primary&&!destructive?t.pressed:backgroundColor,borderColor:pressed?t.accent:t.line}]}>
-    <Text style={[Type.label,s.label,{color}]}>{label}</Text>
-  </Pressable>;
-}
-
 const s=StyleSheet.create({
-  scroll:{flexGrow:0,flexShrink:1},content:{padding:20,gap:20},message:{marginTop:8},
-  actions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:8},
-  button:{minHeight:48,minWidth:80,maxWidth:'100%',paddingHorizontal:14,paddingVertical:10,borderRadius:16,borderWidth:StyleSheet.hairlineWidth,justifyContent:'center'},
-  label:{textAlign:'center',flexShrink:1},
+  scroll:{flexGrow:0,flexShrink:1},content:{padding:20,gap:16},message:{marginTop:8},
+  actions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',alignItems:'center',gap:8},
 });

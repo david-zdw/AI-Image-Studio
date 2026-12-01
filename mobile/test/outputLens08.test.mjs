@@ -321,9 +321,10 @@ test('lens detents belong to distinct user transitions; releases, inertia duplic
   assert.equal(detents(),2);assert.equal(f.node('lens-focal-100').props.accessibilityState.checked,true);
   step();act(()=>{wheel.onScroll(evt(row*8+1));wheel.onScrollEndDrag(evt(row*8+1));wheel.onScrollEndDrag(evt(row*8+1));});
   assert.equal(detents(),2);
-  act(()=>{wheel.onScroll(evt(row*9));}); // No momentum ownership yet.
-  assert.equal(detents(),2);
-  act(()=>{wheel.onMomentumScrollBegin();wheel.onScroll(evt(row*9));});assert.equal(detents(),3);
+  // RN can dispatch a coalesced scroll before MOMENTUM_BEGIN reaches JS.
+  act(()=>{wheel.onScroll(evt(row*9));});
+  assert.equal(detents(),3);assert.equal(f.node('lens-focal-135').props.accessibilityState.checked,true);
+  act(()=>{wheel.onMomentumScrollBegin(evt(row*9));wheel.onScroll(evt(row*9));});assert.equal(detents(),3);
   step();act(()=>{wheel.onMomentumScrollEnd(evt(row*9));wheel.onMomentumScrollEnd(evt(row*9));});
   assert.equal(detents(),3);
   const beforeReset=f.node('lens-wheel-focal').props;
@@ -389,9 +390,11 @@ test('wheel follows adjacent detents without midpoint chatter, then lands on the
   move(.62);checked(65);
   for(const offset of [.49,.51,.48,.54]){move(offset);checked(65);}
   move(.38);checked(50);
-  act(()=>{wheel.onScrollEndDrag(evt(row*(start+.53)));wheel.onMomentumScrollBegin();});
+  act(()=>wheel.onScrollEndDrag(evt(row*(start+.53))));
   move(3.3);checked(f.camera.focals[start+3]);
+  // Even if RN omits MOMENTUM_BEGIN, the end can finish a released user drag.
   act(()=>wheel.onMomentumScrollEnd(evt(row*(start+4))));checked(f.camera.focals[start+4]);
+  move(3.3);checked(f.camera.focals[start+4]);
   assert.equal(f.node('lens-aperture-4').props.accessibilityState.checked,true);
   await f.press('lens-apply');assert.equal(f.calls[0].focal,f.camera.focals[start+4]);
 });

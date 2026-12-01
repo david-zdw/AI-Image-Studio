@@ -128,6 +128,33 @@ test('Shadow stays a separate 32dp outset leaf, with no fallback fill or zero-de
   assert.equal(mount(rn,{...input,variant:'thumb'}).props.shadowDepth,undefined);
 });
 
+test('Contact shadows share a transparent fallback; only the dock variant halves the drawing bounds', () => {
+  const {rn}=makeRN({});
+  const {ACRYLIC_CONTACT_OUTSET:normal,ACRYLIC_COMPACT_CONTACT_OUTSET:compact}=loadSource(rn,'ui/Acrylic.js');
+  assert.equal(normal,8); assert.equal(compact,normal/2);
+  for (const variant of ['contactShadow','compactContactShadow']) assert.equal(mount(rn,{...props,variant}),null);
+  withBridge(rn);
+  for (const [variant,margin] of [['contactShadow',normal],['compactContactShadow',compact]]) {
+    const style={top:-margin,left:-margin,bottom:-margin,right:-margin};
+    const layer=mount(rn,{...props,variant,style,shadowDepth:.46});
+    checkDecorative(layer);
+    assert.equal(layer.type,'StudioAcrylicView'); assert.equal(layer.props.variant,variant);
+    assert.equal(layer.props.shadowDepth,.46); assert.equal(layer.props.radius,props.radius);
+    assert.deepEqual(layer.props.style,[rn.StyleSheet.absoluteFillObject,style]);
+  }
+});
+
+test('Directional lift is opt-in on compact shadows only and adds no fallback surface', () => {
+  const {rn}=makeRN({});
+  assert.equal(mount(rn,{...props,variant:'compactContactShadow',lifted:true}),null);
+  withBridge(rn);
+  for(const variant of ['dock','panel','shadow','contactShadow','compactContactShadow']){
+    const input={...props,variant};
+    assert.equal(mount(rn,input).props.lifted,undefined);
+    assert.equal(mount(rn,{...input,lifted:true}).props.lifted,variant==='compactContactShadow'?true:undefined);
+  }
+});
+
 test('Unregistered manager is never required and invalid metrics/tokens fall back safely', () => {
   const {rn} = makeRN({});
   rn.UIManager = {getViewManagerConfig:()=>null};

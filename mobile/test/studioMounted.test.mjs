@@ -147,9 +147,9 @@ test('writing layout pins Generate last on the right, beside Inspiration, above 
   assert.equal(style(submit.props.style).flexDirection,'row');
   const actions=u.node('home-submit-actions');
   assert.equal(style(actions.props.style).marginLeft,'auto');
-  assert.deepEqual(actions.findAll(n=>typeof n.type==='string'&&n.props.accessibilityRole==='button').map(n=>n.props.testID),['home-inspiration','home-run']);
+  assert.deepEqual(actions.findAll(n=>typeof n.type==='string'&&n.props.accessibilityRole==='button').map(n=>n.props.testID),['home-commands','home-inspiration','home-run']);
   assert.equal(descendant(submit,'home-character-count'),0,'the counter cannot occupy the right end of the buttons');
-  for(const id of ['home-new-draft','home-add-ref','home-mention','home-channel','home-inspiration','home-run','home-options','home-lens']){
+  for(const id of ['home-new-draft','home-add-ref','home-mention','home-channel','home-commands','home-inspiration','home-run','home-options','home-lens']){
     const button=u.node(id),hit=style(button.props.style);
     assert.equal(button.props.accessibilityRole,'button',id);
     assert.ok((hit.width??hit.minWidth)>=44&&(hit.height??hit.minHeight)>=44,`${id} needs a 44dp touch target`);
@@ -450,33 +450,37 @@ test('legacy waiting row stays unpaid on cold start and foreground; explicit con
 
 test('persisted download receipt is explicit and retrieve-only, even after a failed GET',async t=>{
   const generate=deferred();
-  const u=await studio(t,{key:true,generate:()=>generate.promise,retrieve:async n=>{if(n<=2)throw Error('fixture transient download failure');return work;}});
+  const u=await studio(t,{key:true,generate:()=>generate.promise,retrieve:async n=>{if(n===1)throw Error('fixture transient download failure');return work;}});
   await openDraft(u,'生成后保留待取回地址');await u.press('generate-submit');
   const [{ticket}]=u.calls.post;
   await u.appState('background');await u.act(async()=>generate.resolve({status:'download'}));
-  await u.appState('active');assert.deepEqual(u.calls.get,[ticket]);
+  await u.appState('active');assert.deepEqual(u.calls.get,[]);
   assert.match(String(jobState(u,ticket)),/待取回/);
   await u.restart();await u.press('tab-results');
-  assert.equal(u.calls.retrieve,1,'restart does not automatically retrieve');
+  assert.equal(u.calls.retrieve,0,'JS restart only mirrors native state');
   await u.press(`results-pending-${ticket}`);await u.press('pending-retrieve');
-  assert.deepEqual(u.calls.get,[ticket,ticket]);assert.equal(u.journal.jobs[0].phase,'download');
+  assert.deepEqual(u.calls.get,[ticket]);assert.equal(u.journal.jobs[0].phase,'download');
   assert.ok(u.node('app-dialog'));await u.clickAlert('知道了');
   if(!u.id('pending-retrieve').length)await u.press(`results-pending-${ticket}`);
   await u.press('pending-retrieve');
-  assert.deepEqual(u.calls.get,[ticket,ticket,ticket]);assert.equal(u.calls.post.length,1);assert.deepEqual(u.journal.jobs,[]);
+  assert.deepEqual(u.calls.get,[ticket,ticket]);assert.equal(u.calls.post.length,1);assert.deepEqual(u.journal.jobs,[]);
   assert.ok(u.node(`results-work-${work.id}`));
 });
 
-test('resume skips a permanently blocked read and an unknown order; explicit retrieval can still claim the blocked original',async t=>{
+test('JS resume mirrors native recovery without claiming any receipt; explicit retrieval still acts on the original',async t=>{
   const row=(id,phase,flags)=>({id,phase,active:false,meta:{provider:'agnes',model:'test-model',prompt:id},...flags});
-  const waiting=row('interrupted','download',{canRetrieve:true,autoBlocked:false});
+  const waiting=row('interrupted','download',{canRetrieve:true,autoBlocked:false,retryScheduled:true});
   const manual=row('needs-review','download',{canRetrieve:true,autoBlocked:true});
   const unknown=row('no-receipt','unknown',{canRetrieve:false});
   const u=await studio(t,{jobs:[manual,waiting,unknown],retrieve:async(_,id)=>({...work,id})});
   await u.press('tab-results');await reenter(u);await reenter(u);
-  assert.deepEqual(u.calls.get,[waiting.id]);assert.ok(u.node(`results-work-${waiting.id}`));
+  assert.deepEqual(u.calls.get,[]);assert.ok(u.node(`results-pending-${waiting.id}`));
+  // Native can finish while no JS request is running; a foreground refresh observes it.
+  await u.appState('background');
+  u.journal.jobs=u.journal.jobs.filter(x=>x.id!==waiting.id);u.journal.history.push({...work,id:waiting.id});
+  await u.appState('active');assert.ok(u.node(`results-work-${waiting.id}`));
   await u.press(`results-pending-${manual.id}`);await u.press('pending-retrieve');
-  assert.deepEqual(u.calls.get,[waiting.id,manual.id]);assert.equal(u.calls.post.length,0);
+  assert.deepEqual(u.calls.get,[manual.id]);assert.equal(u.calls.post.length,0);
   assert.ok(u.node(`results-work-${manual.id}`));assert.deepEqual(u.journal.jobs.map(x=>x.id),[unknown.id]);
 });
 
@@ -497,6 +501,16 @@ test('rejection and ambiguous transport loss remain separate, neither is replaye
   await u.press('pending-forget',{awaitHandler:false});await u.clickAlert('取消');
   assert.equal(u.calls.forget,0);assert.equal(u.calls.retrieve,0);assert.equal(u.calls.post.length,2);
 });
+test('an unchanged work ID republishes changed file and caption from the native journal',async t=>{
+  const u=await studio(t,{history:[work]});await u.press('tab-results');
+  await u.change('results-search','更新后的作品');assert.equal(u.id(`results-work-${work.id}`).length,0);
+  await u.appState('background');u.journal.history[0]={...work,prompt:'更新后的作品',media:{...libraryMedia}};
+  await u.appState('active');
+  const tile=u.node(`results-work-${work.id}`);assert.match(tile.props.accessibilityLabel,/更新后的作品/);
+  assert.ok(tile.findAll(n=>n.type==='Image').some(image=>image.props.source?.uri===libraryMedia.thumb));
+  assert.equal(u.calls.post.length,0);
+});
+
 test('history viewer Back and continue restore the original reference and parent after restart',async t=>{
   const derived={...work,id:'continued-work',parentId:work.id};
   const u=await studio(t,{history:[work],key:true,generate:async()=>({status:'ready',item:derived})});

@@ -1,9 +1,8 @@
 {
   "name": "image-studio-mobile",
-  "version": "0.14.0",
+  "version": "0.18.0",
   "private": true,
   "scripts": {
-    "test": "node --test test/*.test.mjs",
     "bundle:android": "node tools/bundle-android.cjs"
   },
   "dependencies": {

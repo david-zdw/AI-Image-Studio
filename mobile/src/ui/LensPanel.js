@@ -19,7 +19,7 @@ const wheels=[
 ];
 const clampIndex=(n,count)=>Math.max(0,Math.min(count-1,n));
 // Coalesce rapid cross-row frames across all four wheels; never queue missed rows.
-const DETENT_INTERVAL=68;
+const DETENT_INTERVAL=60;
 
 export function lensWheelGeometry(width,height,fontScale=1){
   const inner=Math.max(0,Math.min(GO_SHEET.width,width)-2*GO_SHEET.gutter);
@@ -70,8 +70,10 @@ function Wheel({name,label,prefix,items,value,geo,width,abbreviate,nested,onPick
       // Android may coalesce ordinary scroll events around the fling boundary.
       // Consume the begin offset too, when present, without adding a second pulse.
     }
-    if((phase==='release'&&drag.phase!=='drag')||(phase==='settle'&&drag.phase!=='momentum')||
-      (phase==='scroll'&&drag.phase==='released'))return;
+    if((phase==='release'&&drag.phase!=='drag')||(phase==='settle'&&drag.phase==='drag'))return;
+    // Keep following this user drag between END_DRAG and MOMENTUM_BEGIN too.
+    // Native scroll frames can reach JS first; the same selected index deduplicates
+    // the begin/release/settle offsets and the shared gate bounds pulse cadence.
     const offset=event?.nativeEvent?.contentOffset?.y;
     if(!Number.isFinite(offset))return;
     const finish=phase==='settle'||(phase==='release'&&t.reduced);

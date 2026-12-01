@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {existsSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
+import {homedir,tmpdir} from 'node:os';
 import {delimiter,join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +10,8 @@ const src=fileURLToPath(new URL('../native-studio/src/main/java/studio/imagelab/
 const sdk=[process.env.ANDROID_HOME,process.env.ANDROID_SDK_ROOT].filter(Boolean)
   .map(p=>join(p,'platforms','android-35','android.jar')).find(existsSync);
 const json=[process.env.ALBUM_JSON_JAR,process.env.WAITING_JSON_JAR].filter(Boolean).find(existsSync);
+const jacksonCache=join(process.env.GRADLE_USER_HOME||join(homedir(),'.gradle'),'caches/modules-2/files-2.1/com.fasterxml.jackson.core/jackson-core/2.18.3');
+const jackson=[process.env.JACKSON_CORE_JAR,...(existsSync(jacksonCache)?readdirSync(jacksonCache).map(d=>join(jacksonCache,d,'jackson-core-2.18.3.jar')):[])].filter(Boolean).find(existsSync);
 const jdk=spawnSync('javac',['-version'],{encoding:'utf8'}).status===0;
 const context=`package android.content;
 import java.io.File;
@@ -88,13 +90,12 @@ public class AlbumFixture {
 test('原生相册：编译并验证只清理应用作品目录；有 Android-compatible JSON 时验证事务',
   {skip:!sdk||!jdk?'JDK 与 Android SDK 35 才能执行原生离线检查':false},t=>{
     const tmp=mkdtempSync(join(tmpdir(),'studio-album-'));t.after(()=>rmSync(tmp,{recursive:true,force:true}));
-    const ctx=join(tmp,'Context.java'),main=join(tmp,'AlbumFixture.java'),reply=join(tmp,'ImageReply.java');
+    const ctx=join(tmp,'Context.java'),main=join(tmp,'AlbumFixture.java');
     writeFileSync(ctx,context);writeFileSync(main,fixture);
-    // RemoteReply's input type isn't used by the album; no HTTP/JSON-streaming dependency needed.
-    writeFileSync(reply,'package studio.imagelab.bridge; final class ImageReply { String jobId, statusUrl; }');
-    const jar=[json,sdk].filter(Boolean).join(delimiter);
-    const compile=spawnSync('javac',['-encoding','UTF-8','-cp',jar,'-d',tmp,ctx,main,reply,
-      ...['Journal','MediaFiles','WaitingOrders','JobLedger','RemoteReply','Gateway'].map(n=>join(src,`${n}.java`))],{encoding:'utf8'});
+    assert.ok(jackson,'set JACKSON_CORE_JAR or cache the app’s locked jackson-core 2.18.3 dependency');
+    const jar=[json,jackson,sdk].filter(Boolean).join(delimiter);
+    const compile=spawnSync('javac',['-encoding','UTF-8','-cp',jar,'-d',tmp,ctx,main,
+      ...['Journal','MediaFiles','WaitingOrders','JobLedger','RemoteReply','ImageReply','JobFailure','Gateway'].map(n=>join(src,`${n}.java`))],{encoding:'utf8'});
     assert.equal(compile.status,0,compile.stderr||String(compile.error));
     const run=spawnSync('java',['-cp',[tmp,jar].join(delimiter),'studio.imagelab.bridge.AlbumFixture',tmp,...(json?['json']:[])],{encoding:'utf8',timeout:10000});
     assert.equal(run.status,0,run.stderr||String(run.error));

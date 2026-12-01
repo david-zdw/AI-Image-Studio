@@ -1,10 +1,12 @@
 import React,{useRef,useState} from 'react';
-import {FlatList,Image,StyleSheet,Text,View} from 'react-native';
+import {FlatList,Image,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {HubTarget} from './GoHub';
+import {GO_SHEET} from './GoSheet';
+import {ACTION_KEY_TARGET,GenerateActionKey,RoundActionKey} from './FloatingActionKey';
 import {getProvider,PROVIDER_ORDER} from '../core/providers';
 import {Action,Body,Choice,Field,Icon,IconButton,Label,Note,Sheet,Type,useInk} from './kit';
 import OutputPanel from './OutputPanel';
-import {canClaim,describeJob,liveJob} from './jobs';
+import {canClaim,canRefillJob,describeJob,liveJob,taskPrompt} from './jobs';
 import {dateLabel,mediaSource,shortModel,summarizeError,timeLabel} from './model';
 
 export {default as LensPanel} from './LensPanel';
@@ -110,15 +112,53 @@ export function HistoryPanel({history,pending,onPending,onView,onClose}){
   </Sheet>;
 }
 
-export function PendingPanel({pending,canRetrieve,onRetrieve,onForget,onRefresh,onClose}){
-  const can=canClaim(pending),description=describeJob(pending);
-  return <Sheet title={description.label} onClose={onClose} testID="pending-sheet">
-    {!!pending?.meta?.model&&<Caption>{pending.meta.model}</Caption>}
+function PendingVerificationActions({onRefresh,onRefill,onForget}){
+  const {width,fontScale=1}=useWindowDimensions();
+  const [trackWidth,setTrackWidth]=useState(null);
+  const available=Math.max(0,Math.min(trackWidth??Infinity,Math.min(width,GO_SHEET.width)-2*GO_SHEET.gutter));
+  const slot=ACTION_KEY_TARGET;
+  // Keep room for at least two scaled CJK glyphs per line in the compact face.
+  // First reduce equal gaps, then move the icon above the label; split only if the side targets no longer fit.
+  const twoGlyphs=Math.ceil(26*fontScale);
+  const minimumMiddle=Math.max(slot,16+twoGlyphs);
+  const split=available<2*slot+minimumMiddle;
+  const gap=Math.max(0,Math.min(8,(available-2*slot-minimumMiddle)/2));
+  const middle=Math.max(slot,Math.min(Math.max(108,Math.ceil(48+60*fontScale)),split?available:available-2*(slot+gap)));
+  const stackIcon=middle<50+twoGlyphs;
+  const refresh=<RoundActionKey testID="pending-refresh" icon="reset" label="刷新本机任务状态" onPress={onRefresh}/>;
+  const refill=<GenerateActionKey testID="pending-regenerate" text="重新生成" accessibilityHint="仅把提示词带回首页，不提交生成"
+    onPress={onRefill} wrapLabel stackIcon={stackIcon} style={{width:middle}}/>;
+  const forget=<RoundActionKey testID="pending-forget" icon="trash" label="放弃本机记录" accessibilityHint="需要先确认，不会取消服务商任务"
+    danger onPress={onForget}/>;
+  return <View testID="pending-actions" style={z.verificationActions} onLayout={e=>setTrackWidth(e.nativeEvent.layout.width)}>
+    {split?<>
+      {refill}
+      <View testID="pending-secondary-row" style={z.verificationSecondary}>{refresh}{forget}</View>
+    </>:<View testID="pending-action-row" style={[z.verificationRow,{gap}]}>{refresh}{refill}{forget}</View>}
+  </View>;
+}
+
+export function PendingPanel({pending,canRetrieve,onRetrieve,onForget,onRefresh,onRefill,onClose}){
+  const [expanded,setExpanded]=useState(false);
+  const t=useInk(),can=canClaim(pending),refill=canRefillJob(pending),{label,detail,diagnostic}=describeJob(pending),prompt=taskPrompt(pending);
+  const actions=refill?<PendingVerificationActions onRefresh={onRefresh} onRefill={onRefill} onForget={onForget}/>:<View style={z.pendingActions} testID="pending-actions">
+    {can?<Action text={pending.phase==='remote'?'仅续查此任务':pending.phase==='local'?'保存已有原图':'仅取回原图'} icon="download" testID="pending-retrieve" kind="primary" disabled={!canRetrieve} onPress={onRetrieve}/>:<Action compact text="刷新本机任务状态" testID="pending-refresh" onPress={onRefresh}/>}
+    {!liveJob(pending)&&<Action compact text="放弃本机记录" testID="pending-forget" kind="danger" onPress={onForget}/>}
+  </View>;
+  return <Sheet title={label} onClose={onClose} testID="pending-sheet" footer={actions}>
+    {!!diagnostic&&<View style={z.pendingCause} testID="pending-cause">
+      <Text accessibilityRole="header" testID="pending-cause-source" style={[Type.label,{color:t.ink}]}>{diagnostic.label}</Text>
+      {!!diagnostic.code&&<Text testID="pending-cause-code" style={[Type.caption,{color:t.muted}]}>{diagnostic.code}</Text>}
+      {!!diagnostic.reason&&<Text testID="pending-cause-reason" style={[Type.body,{color:t.ink}]}>{diagnostic.reason}</Text>}
+    </View>}
+    <Note>{detail}</Note>
+    {refill&&<Caption>重新生成仅把提示词带回首页，不会提交或删除原任务。</Caption>}
     {!!pending.remoteId&&<Caption>服务商单号：{pending.remoteId}</Caption>}
-    <Note>{description.detail}</Note>
-    {!!pending?.meta?.prompt&&<Body>{pending.meta.prompt}</Body>}
-    <View style={z.space}>{can?<Action text={pending.phase==='remote'?'仅续查此任务':pending.phase==='local'?'保存已有原图':'仅取回原图'} icon="download" testID="pending-retrieve" kind="primary" disabled={!canRetrieve} onPress={onRetrieve}/>:<Action text="刷新本机任务状态" icon="reset" testID="pending-refresh" onPress={onRefresh}/>}</View>
-    {!liveJob(pending)&&<Action text="放弃本机记录" testID="pending-forget" icon="trash" kind="danger" onPress={onForget}/>} 
+    {!!pending?.meta?.model&&<Caption>{pending.meta.model}</Caption>}
+    {!!prompt&&<View style={z.pendingPrompt}>
+      <Action compact kind="plain" text={expanded?'收起原提示词':'展开原提示词'} testID="pending-toggle-prompt" onPress={()=>setExpanded(v=>!v)}/>
+      <Text selectable={expanded} testID="pending-prompt" style={[Type.body,{color:t.ink}]} numberOfLines={expanded?undefined:3}>{prompt}</Text>
+    </View>}
   </Sheet>;
 }
 export function ConfirmPanel({provider,profile,refs,mode,onSubmit,onClose,queued=false}){
@@ -134,6 +174,10 @@ export function ConfirmPanel({provider,profile,refs,mode,onSubmit,onClose,queued
 const z=StyleSheet.create({
   space:{marginTop:12,marginBottom:8},flex:{flex:1,minWidth:0},primary:{flex:1,minWidth:112},row:{flexDirection:'row',alignItems:'center',gap:9},wrap:{flexWrap:'wrap'},
   title:{...Type.value,marginBottom:3},caption:Type.caption,ref:{paddingVertical:8},
+  verificationActions:{alignItems:'center',gap:4},
+  verificationRow:{direction:'ltr',flexDirection:'row',alignItems:'center',justifyContent:'center'},
+  verificationSecondary:{direction:'ltr',width:'100%',flexDirection:'row',flexWrap:'wrap',justifyContent:'center',columnGap:8,rowGap:4},
+  pendingActions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:4},pendingCause:{gap:3,marginBottom:10},pendingPrompt:{marginTop:8,gap:4},
   thumbButton:{width:56,height:56},thumb:{width:56,height:56,borderRadius:14},
   empty:{paddingVertical:12,flexDirection:'row',alignItems:'flex-start',gap:12},lensPreview:{height:125,borderRadius:14,overflow:'hidden',marginBottom:16},previewImage:{width:'100%',height:'100%'},
   historyList:{flex:1,marginTop:8},historyItem:{minHeight:56,flexDirection:'row',alignItems:'center',gap:12,paddingVertical:8},histThumb:{height:56,width:56,borderRadius:14}

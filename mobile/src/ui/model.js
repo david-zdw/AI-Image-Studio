@@ -1,6 +1,7 @@
 import {DEFAULT_PROVIDER,PROVIDER_ORDER,getProvider,resolveProviderConfig,effectivePreset,sizesForProvider,ratiosForProvider,fixedPixelSizesFor,qualitiesForProvider,complexitiesForProvider,outputFormatsForProvider,maxReferenceImagesFor,MAX_REFERENCE_BYTES,MAX_REFERENCE_TOTAL_BYTES,validateProviderPatch} from '../core/providers.js';
 
 import {serviceEndpoint} from '../core/requestPlan.js';
+import {appendBeforePromptCommands,splitPromptCommandTail} from './promptCommands.js';
 
 export const IMAGE_SAMPLE_TITLE='云海边缘';
 export const baseMode={complexity:'auto',outputFormat:'png',frameCount:9,frameDurationMs:200};
@@ -60,12 +61,21 @@ export function buildInput({prompt,profile,mode,refs}){
   // Camera directions already live in the editable text. Never regenerate a line
   // that the user changed or removed when placing the paid request.
   const text=String(prompt||'').trim();
-  const notes=refs.flatMap((r,i)=>Array.isArray(r.notes)&&r.notes.length?[`@参考图${i+1} 的编号为局部修改位置（不要在成图中保留编号）：`,...r.notes.map((n,j)=>`${j+1}. ${n}`)]:[]);
+  // The editor may contain a paid prompt returned from a previous task.
+  // Match each complete numbered block, not just a matching heading or note.
+  const {body}=splitPromptCommandTail(text);
+  const lines=[text,body].map(value=>`\n${value.replace(/\r\n/g,'\n')}\n`);
+  const notes=refs.flatMap((r,i)=>{
+    if(!Array.isArray(r.notes)||!r.notes.length)return [];
+    const block=[`@参考图${i+1} 的编号为局部修改位置（不要在成图中保留编号）：`,...r.notes.map((n,j)=>`${j+1}. ${n}`)].join('\n');
+    return lines.some(full=>full.includes(`\n${block.replace(/\r\n/g,'\n')}\n`))?[]:[block];
+  });
   if(!text&&!notes.length)throw Error('请先写下想生成或修改的画面。');
   // Catch dangling @ references before a paid action rather than silently binding another image.
   const mention=/@参考图\s*(\d+)/g; let m;
   while((m=mention.exec(text))!==null)if(+m[1]<1 || +m[1]>refs.length)throw Error(`描述中的 @参考图${m[1]} 不存在，请调整编号或重新添加图片。`);
-  return {prompt:[text,...notes].filter(Boolean).join('\n'),model:profile.model,size:profile.size,ratio:profile.ratio,quality:profile.quality,complexity:mode.complexity,outputFormat:mode.outputFormat,frameCount:mode.frameCount,frameDurationMs:mode.frameDurationMs};
+  const compiled=notes.length?appendBeforePromptCommands(text,`${body?'\n':''}${notes.join('\n')}`):text;
+  return {prompt:compiled,model:profile.model,size:profile.size,ratio:profile.ratio,quality:profile.quality,complexity:mode.complexity,outputFormat:mode.outputFormat,frameCount:mode.frameCount,frameDurationMs:mode.frameDurationMs};
 }
 export function dropRef(prompt,index){return String(prompt||'').replace(/@参考图\s*(\d+)/g,(all,n)=>+n===index+1?'（已移除的参考图）':+n>index+1?`@参考图${+n-1}`:all);}
 export function frameBox(w,h,iw,ih){if(!w||!h||!iw||!ih)return {x:0,y:0,w:0,h:0};const k=Math.min(w/iw,h/ih);return {w:iw*k,h:ih*k,x:(w-iw*k)/2,y:(h-ih*k)/2};}

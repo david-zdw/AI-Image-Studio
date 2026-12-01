@@ -249,6 +249,14 @@ test('内嵌设置首屏不展开长表单，配色、日夜、动效分别即�
   assert.equal(v.get('palette-sand').props.accessibilityState.checked,true);
   await v.press('appearance-dark');await v.press('motion-on');
   assert.deepEqual(f.changes,[{palette:'slate'},{palette:'sand'},{appearance:'dark'},{reduceMotion:true}]);
+  const wheel=()=>v.get('settings-wheel-sound').props;
+  assert.equal(wheel().value,true,'missing/legacy preference defaults on');
+  await act(async()=>wheel().onValueChange(false));
+  assert.deepEqual(f.changes.at(-1),{wheelSoundEnabled:false});
+  await v.update({settings:{...f.settings,...f.changes.at(-1),reduceMotion:true}});
+  assert.equal(wheel().value,false,'saved opt-out is shown and independent of motion');
+  await act(async()=>wheel().onValueChange(true));
+  assert.deepEqual(f.changes.at(-1),{wheelSoundEnabled:true});
 });
 
 test('从设置定位到凭据区：Key 只经原生地址作用域保存且不回显',async t=>{

@@ -1,5 +1,6 @@
 package studio.imagelab.bridge;
 
+import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +17,10 @@ import javax.net.ssl.SSLException;
 final class ReadRetry {
     private static final int MAX_FAILURES=7;
     private static final long MAX_DELAY_MS=30_000L;
+    static final long MAX_AUTOMATIC_WAIT=120_000L;
+    static final long MAX_TRUSTED_POLL_WAIT=300_000L;
+    static final String TRUSTED_POLL_NOT_BEFORE="trustedPollNotBefore";
+    static final String LONG_RETRY_NOT_BEFORE="longRetryNotBefore";
     @FunctionalInterface interface Pause {void sleep(long millis)throws InterruptedException;}
     static final class Temporary extends IOException {
         final long retryAfter;
@@ -23,14 +28,20 @@ final class ReadRetry {
     }
     /** Ends a retry window without invalidating the saved receipt. */
     static final class Deferred extends IOException {
-        Deferred(String message){super(message);}
+        final long retryNotBefore;
+        Deferred(String message){this(message,0);}
+        Deferred(String message,long retryAfter){super(message);retryNotBefore=retryAfter>0?after(retryAfter):0;}
+    }
+    static long after(long delay){
+        long now=System.currentTimeMillis();return delay>=Long.MAX_VALUE-now?Long.MAX_VALUE:now+delay;
     }
     static boolean transientStatus(int code){
-        return code==408||code==425||code==429||code==500||code==502||code==503||code==504;
+        return code==408||code==425||code==429||code>=500&&code<=599;
     }
     static IOException transport(IOException error){
         // Certificate / TLS failures and malformed HTTP are not ordinary short disconnects.
-        if(error instanceof SSLException||Thread.currentThread().isInterrupted())return error;
+        if(Thread.currentThread().isInterrupted())return error;
+        if(error instanceof SSLException&&!(error.getCause() instanceof EOFException))return error;
         if(error instanceof ProtocolException&&(error.getMessage()==null||!error.getMessage().startsWith("unexpected end of stream")))return error;
         return new Temporary(0,error);
     }
@@ -57,11 +68,16 @@ final class ReadRetry {
         return Math.min(MAX_DELAY_MS,base+ThreadLocalRandom.current().nextLong(base/5+1));
     }
     static void waitTemporary(Pause pause,Temporary retry,int failures,long remaining,String message)throws IOException{
-        if(failures>=MAX_FAILURES)throw new Deferred(message);
-        waitBeforeNext(pause,Math.max(transientDelay(failures),retry.retryAfter),remaining,message);
+        try{
+            if(failures>=MAX_FAILURES)throw new Deferred(message,retry.retryAfter);
+            waitBeforeNext(pause,Math.max(transientDelay(failures),retry.retryAfter),remaining,message);
+        }catch(Deferred deferred){
+            if(retry.getCause() instanceof JobFailure)deferred.initCause(retry.getCause());
+            throw deferred;
+        }
     }
     static void waitBeforeNext(Pause pause,long delay,long remaining,String message)throws IOException{
-        if(delay>=remaining)throw new Deferred(message);
+        if(delay>=remaining||delay>MAX_AUTOMATIC_WAIT)throw new Deferred(message);
         try{pause.sleep(delay);}catch(InterruptedException interrupted){
             Thread.currentThread().interrupt();throw new InterruptedIOException("只读取回已中断");
         }

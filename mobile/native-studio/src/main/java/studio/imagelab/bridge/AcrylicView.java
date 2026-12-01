@@ -49,7 +49,7 @@ final class AcrylicView extends View implements ReactPointerEventsView {
     private long cachedKey = -1;
     private int fieldWidth, fieldHeight, offsetX, offsetY;
     private int variant = PANEL, tone;
-    private boolean dark, dirty = true, shadowReady, faceOnly, edgeOnly;
+    private boolean dark, dirty = true, shadowReady, faceOnly, edgeOnly, lifted;
     private float radiusDp, depth = 1f;
 
     AcrylicView(ThemedReactContext context) {
@@ -96,6 +96,10 @@ final class AcrylicView extends View implements ReactPointerEventsView {
             edgeOnly = edge;
             redraw();
         }
+    }
+
+    void setLifted(boolean value) {
+        if (lifted != value) { lifted = value; redraw(); }
     }
 
     void setShadowDepth(float value) {
@@ -191,9 +195,9 @@ final class AcrylicView extends View implements ReactPointerEventsView {
     private void updateShape(int w, int h) {
         float corner = Math.min(radiusDp * density, Math.min(w, h) * .5f);
         if (variant == SHADOW) { updateShadow(w, h); return; }
-        if (variant == CONTACT) {
+        if (variant == CONTACT || variant == COMPACT_CONTACT) {
             if (contactShadow == null) contactShadow = new AcrylicContactShadow();
-            contactShadow.update(w, h, density, radiusDp, tone, dark, depth);
+            contactShadow.update(w, h, density, radiusDp, tone, dark, depth, variant == COMPACT_CONTACT, lifted);
             return;
         }
         // Half-height controls retain true stadium ends. Sheets and card frames get soft corners.
@@ -241,7 +245,7 @@ final class AcrylicView extends View implements ReactPointerEventsView {
             dirty = false;
         }
         if (variant == SHADOW) { drawShadow(canvas); return; }
-        if (variant == CONTACT) { contactShadow.draw(canvas); return; }
+        if (variant == CONTACT || variant == COMPACT_CONTACT) { contactShadow.draw(canvas); return; }
         if (usesField(variant) && fieldShader != null) canvas.drawPath(shape, sample);
         if (variant != AMBIENT) {
             if (drawsFace()) {

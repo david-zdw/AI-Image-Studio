@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application android:name=".StudioApplication" android:label="AI Image Studio" android:icon="@mipmap/studio_launcher" android:roundIcon="@mipmap/studio_launcher_round" android:theme="@style/StudioTheme" android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true" android:supportsRtl="true">

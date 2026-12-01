@@ -21,31 +21,20 @@ gradle :app:assemblePreview
 
 完整测试需要 [Maven Central 上的 org.json:json:20240303](https://repo.maven.apache.org/maven2/org/json/json/20240303/)。将 `LIBRARY_JSON_JAR`、`WAITING_JSON_JAR`、`ALBUM_JSON_JAR` 都设为下载的 `json-20240303.jar` 的绝对路径；同时提供 `ANDROID_HOME`、可运行的 JDK。缺少依赖时某些原生契约测试会跳过或只测有限路径，不能按全量通过统计。
 
-在 `mobile/` 中（macOS/Linux）：
+**Android JVM：** 在 `mobile/android/` 运行 `gradle :app:testPreviewUnitTest`。测试使用 JUnit、Robolectric 和本地 MockWebServer；发布验收先设置环境变量 `STUDIO_LONG_READ_ACCEPTANCE=1`，其中一项会真实等待约 200 秒，再查询原单和下载原图；不设该变量时，同一用例使用短等待。准备依赖时可能联网，测试不需要服务商 Key，不会向计费接口下单。
 
-```sh
-export WAITING_JSON_JAR="$LIBRARY_JSON_JAR" ALBUM_JSON_JAR="$LIBRARY_JSON_JAR"
-node --test --test-reporter=tap test/*.test.mjs
-cd android && gradle :app:testPreviewUnitTest
-```
+**JS 与跨语言契约：** 部分组件用例会创建多个渲染树。发布验证在 Windows 上用独立守护进程逐文件串行运行，不直接启动无硬限额的 Node 测试。需先提供受信任的外部 Python 守护器：它接收一个相对测试文件路径，在 Node 启动前设置子进程环境、用 Windows Job Object 约束整棵子进程树到 **2,000,000,000 字节、60 秒**；保护失效须拒绝执行。V8 堆参数不能代替 Job 硬限额。
 
-Windows PowerShell 示例（从仓库根目录）：
+从 `mobile/` 运行（Python 3，`STUDIO_NODE_TEST_GUARD` 须先设为该守护脚本的绝对路径）：
 
 ```powershell
+$env:NODE_OPTIONS = '--max-old-space-size=2048'
 $env:WAITING_JSON_JAR = $env:LIBRARY_JSON_JAR
 $env:ALBUM_JSON_JAR = $env:LIBRARY_JSON_JAR
-Set-Location mobile
-npm.cmd ci
-if ($LASTEXITCODE) { throw 'npm ci failed' }
-$tests = @(Get-ChildItem -File test/*.test.mjs | Sort-Object Name | ForEach-Object FullName)
-node --test --test-reporter=tap @tests
-if ($LASTEXITCODE) { throw 'Node tests failed' }
-Set-Location android
-gradle --console=plain :app:assemblePreview :app:testPreviewUnitTest
-if ($LASTEXITCODE) { throw 'Android build or tests failed' }
+python tools/run-guarded-tests.py --evidence ../out/node-first
 ```
 
-JVM 测试使用 JUnit、Robolectric 和本地 MockWebServer。准备依赖时可能联网；这些测试不需要服务商 Key，也不向计费接口下单。
+每个测试文件使用新进程，结果和日志写入新目录。守护器缺失、独占锁忙、内存超限或超时，都不要回退到无保护方式；可以单独构建 Android 包或运行上面的 JVM 套件。
 
 ## 签名、安装和复核
 

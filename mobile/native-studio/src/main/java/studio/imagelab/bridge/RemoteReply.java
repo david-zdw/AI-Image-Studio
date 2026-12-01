@@ -12,14 +12,20 @@ final class RemoteReply {
     static boolean validId(String id){return id!=null&&ID.matcher(id).matches();}
     static void checkpoint(JSONObject receipt,ImageReply reply,String location,URI request)throws JSONException{
         receipt.put("phase",JobLedger.REMOTE).put("remoteId",reply.jobId);
-        String address=reply.statusUrl!=null?reply.statusUrl:location;
-        URI status=null;
-        if(address!=null&&!address.trim().isEmpty())try{
+        URI status=status(reply,location,request,receipt.getString("origin"));
+        if(status!=null){receipt.put("statusUrl",status.toASCIIString());JobFailure.clear(receipt);}
+        else JobFailure.noResponse(NO_STATUS).put(receipt,NO_STATUS);
+    }
+    static URI status(ImageReply reply,String location,URI request,String origin){
+        URI endpoint=trusted(reply.statusUrl,request,origin);
+        return endpoint==null?trusted(location,request,origin):endpoint;
+    }
+    private static URI trusted(String address,URI request,String origin){
+        if(address!=null&&!address.trim().isEmpty()&&address.length()<=16384)try{
             URI candidate=Gateway.secure(request.resolve(address.trim()).toString(),true);
-            if(receipt.getString("origin").equals(Gateway.origin(candidate)))status=candidate;
+            if(origin.equals(Gateway.origin(candidate)))return candidate;
         }catch(IllegalArgumentException invalid){/* Preserve the receipt, not an unsafe URL. */}
-        if(status!=null)receipt.put("statusUrl",status.toASCIIString());
-        else receipt.put("error",NO_STATUS);
+        return null;
     }
     private RemoteReply(){}
 }

@@ -1,11 +1,11 @@
 import React, {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Animated, BackHandler, KeyboardAvoidingView, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {Animated, BackHandler, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 
 // Android sheet motion reference: DSH Go v1.5.0 / PiPilot (CikeSeven, MIT).
 // See the Android asset notices/motion-reference.txt.
 export const GO_SHEET = Object.freeze({enter:380, exit:260, settle:500, glass:120,
   width:640, radius:28, gutter:20, shortHeight:480, maxFraction:9/16, fixedFraction:.86,
-  fling:700, closeFraction:.5});
+  pageScale:.94, pageRadius:20, pageWidth:600, fling:700, closeFraction:.5});
 
 // Invert the x coordinate of a cubic Bézier. Keep this independent of RN's
 // Easing implementation so the visual contract is also testable without RN.
@@ -61,7 +61,7 @@ function makeStore() {
     open(props) {
       const previous=top(), start=Number(!!props.ink.reduced);
       const entry={key:++key, open:true, activation:0, props, pos:new Animated.Value(start),
-        shade:new Animated.Value(start)};
+        shade:new Animated.Value(start), recede:Platform.OS==='ios'?new Animated.Value(start):null};
       // A replacement is always drawn above any surviving exit frames.
       entries=[...entries,entry]; pushActivation(previous); notify(); return entry;
     },
@@ -80,6 +80,15 @@ function makeStore() {
   };
 }
 
+// Max blends overlapping routes without stacking multiple scrims, or letting
+// a newly pushed sheet snap a partly dismissed sheet's scene back into place.
+function maxMotion(a,b) {
+  if (typeof a==='number' && typeof b==='number') return Math.max(a,b);
+  if (a===0 || b===1) return b;
+  if (b===0 || a===1) return a;
+  const dist=Animated.subtract(a,b).interpolate({inputRange:[-1,0,1],outputRange:[1,0,1],extrapolate:'clamp'});
+  return Animated.multiply(Animated.add(Animated.add(a,b),dist),.5);
+}
 // Composite scrim coverage in one native opacity node. This keeps the
 // background dim through a route handoff without painting multiple overlays.
 function scrimOpacity(entries,reduced) {
@@ -94,8 +103,10 @@ function scrimOpacity(entries,reduced) {
 }
 const interpolate = (value,from,to) => typeof value==='number' ? from+(to-from)*value
   : value.interpolate({inputRange:[0,1],outputRange:[from,to],extrapolate:'clamp'});
+const mapMotion = (entries,key) => entries.reduce((value,entry) => maxMotion(value,
+  entry.props.ink.reduced ? Number(entry.open) : entry[key]),0);
 
-export function GoSheetHost({children, standalone=false, modalBackRef, reducedMotion}) {
+export function GoSheetHost({children, standalone=false, modalBackRef, reducedMotion, fluidMotion=false, topInset=0}) {
   const [store]=useState(makeStore);
   const version=useSyncExternalStore(store.subscribe,store.version,store.version);
   const entries=store.entries(), top=store.top(), topActivation=top?.activation;
@@ -124,12 +135,20 @@ export function GoSheetHost({children, standalone=false, modalBackRef, reducedMo
     if (reduced) entries.forEach(entry=>{if (!entry.open) store.reap(entry);});
   },[version,reduced]);
 
-  const [frameHeight,setFrameHeight]=useState(0);
-  const height=frameHeight||viewport.height;
-  const scrim=useMemo(()=>scrimOpacity(entries,reduced),[version,reduced]);
+  const [frame,setFrame]=useState(null);
+  const width=frame?.width||viewport.width, height=frame?.height||viewport.height;
+  const receding=Platform.OS==='ios'&&fluidMotion&&Math.min(width,height)<GO_SHEET.pageWidth&&!reduced;
+  const [scrim,page]=useMemo(()=>[Platform.OS==='ios'?mapMotion(entries,'shade'):scrimOpacity(entries,reduced),receding?mapMotion(entries,'recede'):0],
+    [version,receding,reduced]);
+  // Go's scene recedes only on small iOS windows in the fluid tier. Keep
+  // its top pivot despite RN scaling around the center, without remounting it.
+  const tucked=receding&&occupied;
+  const sceneMotion=!tucked ? null : {borderRadius:interpolate(page,0,GO_SHEET.pageRadius),
+    transform:[{translateY:interpolate(page,0,topInset-height*(1-GO_SHEET.pageScale)/2)},
+      {scale:interpolate(page,1,GO_SHEET.pageScale)}]};
   const overlay=occupied&&<KeyboardAvoidingView testID="go-sheet-host-overlay" style={[StyleSheet.absoluteFillObject,styles.clip]}
     accessibilityViewIsModal accessibilityElementsHidden={!top} importantForAccessibility={top?'auto':'no-hide-descendants'}
-    pointerEvents={top?'auto':'none'}>
+    behavior={Platform.OS==='ios'?'padding':undefined} pointerEvents={top?'auto':'none'}>
     <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants"
       style={[StyleSheet.absoluteFillObject,{opacity:scrim,backgroundColor:currentInk?.dark?'#0000007a':withAlpha(currentInk?.veil,'52','#101c16')}]}/>
     <Pressable testID="go-sheet-backdrop" accessible={false} importantForAccessibility="no-hide-descendants"
@@ -141,10 +160,11 @@ export function GoSheetHost({children, standalone=false, modalBackRef, reducedMo
   return <HostContext.Provider value={store}>{standalone ? <>{children}{occupied&&
     <Modal transparent visible animationType="none" onRequestClose={()=>store.request(store.top()||{})}
       statusBarTranslucent={false} hardwareAccelerated>{overlay}</Modal>}</> :
-    <View style={styles.host} onLayout={e=>setFrameHeight(e.nativeEvent.layout.height)}>
-      <View testID="go-sheet-underlay" style={styles.scene}
+    <View style={[styles.host,tucked&&{backgroundColor:currentInk?.dark?'#000000':'#141b17'}]}
+      onLayout={e=>{const {width:w,height:h}=e.nativeEvent.layout;setFrame(prev=>prev?.width===w&&prev?.height===h?prev:{width:w,height:h});}}>
+      <Animated.View testID="go-sheet-underlay" style={[styles.scene,tucked&&styles.clip,sceneMotion]}
         pointerEvents={top?'none':'auto'} accessibilityElementsHidden={!!top}
-        importantForAccessibility={top?'no-hide-descendants':'auto'}>{children}</View>
+        importantForAccessibility={top?'no-hide-descendants':'auto'}>{children}</Animated.View>
       {overlay}
     </View>}</HostContext.Provider>;
 }
@@ -181,7 +201,7 @@ const run = (value,toValue,duration,easing) => Animated.timing(value,{toValue,du
 function SheetLayer({entry,open,active,reduced,store,height,fontScale}) {
   const {title,titleLines,kicker,sub,children,scroll=true,stretch=false,heightFraction,dismissDrag=true,testID,footer,closeText='完成',ink,primitives,dialog=false}=entry.props;
   const {Action,IconButton,Body,Label,Frost,titleStyle}=primitives;
-  const {pos,shade}=entry;
+  const {pos,shade,recede}=entry;
   const activation=entry.activation;
   const guard=useCallback(()=>store.active(entry,activation),[store,entry,activation]);
   const requestClose=useCallback(()=>store.request(entry,activation),[store,entry,activation]);
@@ -203,7 +223,7 @@ function SheetLayer({entry,open,active,reduced,store,height,fontScale}) {
 
   useLayoutEffect(()=>{
     if (!open && (!measuredOnce || reduced)) {store.reap(entry);return;}
-    if (reduced) {pos.setValue(1);shade.setValue(1);settled();return;}
+    if (reduced) {pos.setValue(1);shade.setValue(1);recede?.setValue(1);settled();return;}
     if (!measuredOnce) return;
     phase.current=open?'enter':'exit';
     invalidateRelease(); drag.current=null;
@@ -213,6 +233,7 @@ function SheetLayer({entry,open,active,reduced,store,height,fontScale}) {
     const anim=Animated.parallel([
       run(pos,to,duration,open?sheetRise:sheetDescend),
       run(shade,to,duration,open?barrierEase:reverse(barrierEase)),
+      ...(recede?[run(recede,to,duration,open?sheetRise:reverse(sheetRise))]:[]),
     ]);
     motion.current=anim;
     anim.start(result=>{
@@ -228,19 +249,19 @@ function SheetLayer({entry,open,active,reduced,store,height,fontScale}) {
   useLayoutEffect(()=>{
     if (!active && open && (phase.current==='drag'||phase.current==='return')) {
       invalidateRelease(); drag.current=null; motion.current?.stop(); motion.current=null;
-      pos.setValue(1); shade.setValue(1); phase.current='rest';
+      pos.setValue(1); shade.setValue(1); recede?.setValue(1); phase.current='rest';
     }
     if (active && open && phase.current==='rest') settled();
   },[active,open]);
 
   function returnDrag(velocity) {
     if (!guard()) return;
-    if (reduced) {pos.setValue(1);shade.setValue(1);settled();return;}
+    if (reduced) {pos.setValue(1);shade.setValue(1);recede?.setValue(1);settled();return;}
     phase.current='return';
     const spring = value => Animated.spring(value,{toValue:1,stiffness:(2*Math.PI/(GO_SHEET.settle/1000))**2,
       damping:4*Math.PI/(GO_SHEET.settle/1000),mass:1,velocity,overshootClamping:true,
       restDisplacementThreshold:.001,restSpeedThreshold:.01,useNativeDriver:true,isInteraction:false});
-    const anim=Animated.parallel([spring(pos),spring(shade)]);
+    const anim=Animated.parallel([spring(pos),spring(shade),...(recede?[spring(recede)]:[])]);
     motion.current=anim;
     anim.start(result=>{if (motion.current===anim && result?.finished) {motion.current=null;settled();}});
   }
@@ -267,7 +288,7 @@ function SheetLayer({entry,open,active,reduced,store,height,fontScale}) {
     onPanResponderMove:(_,g)=>{
       if (!guard() || !drag.current) return;
       const f=clamp(1-g.dy/drag.current.extent);drag.current.fraction=f;
-      pos.setValue(f);shade.setValue(barrierEase(f));
+      pos.setValue(f);shade.setValue(barrierEase(f));recede?.setValue(f);
     },
     onPanResponderRelease:(_,g)=>finishDrag(g,true),
     onPanResponderTerminate:(_,g)=>finishDrag(g,false),

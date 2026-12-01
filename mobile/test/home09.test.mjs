@@ -74,7 +74,7 @@ test('Home narrow large-type summary uses a text-only double line without droppi
   assert.equal(v.text('home-dock-summary'),'16:9 · 2K · PNG');
   assert.equal(summary.props.numberOfLines,2);
   assert.equal(summary.props.maxFontSizeMultiplier,1.5);
-  assert.equal(styleOf(summary.props.style).lineHeight,16);
+  assert.equal(styleOf(summary.props.style).lineHeight,14,'two scaled lines fit inside the 44dp face');
   assert.equal(v.get('home-options-face').children.filter(n=>n?.props?.name==='sliders').length,0);
   assert.equal(v.label('home-options'),'出图参数，16:9 · 2K · PNG');
 });

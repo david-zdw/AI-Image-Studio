@@ -13,7 +13,7 @@ function fixture(t,options={}) {
   const clock=[];
   const viewport={width:393,height:800};
   rn.useWindowDimensions=()=>options.viewport||viewport;
-  rn.Platform.OS='android';
+  rn.Platform.OS=options.os||'android';
   class Value {
     constructor(value){this.value=value;}
     setValue(v){this.value=v;}
@@ -74,7 +74,7 @@ test('Android sheet uses measured rise and fall without moving the scene',t=>{
   assert.ok(sheetRise(.25)>.70);
   assert.ok(sheetDescend(.25)<.08);
   assert.ok(sheetDescend(.75)>.35 && sheetDescend(.75)<.50);
-  f.update([{key:'one'}]);
+  f.update([{key:'one'}],{fluidMotion:true});
   assert.equal(f.clock.length,0,'no entrance until real height is measured');
   f.measure('one');
   const enter=f.last();
@@ -218,4 +218,17 @@ test('Android replacement composites one scrim and preserves underlay state and 
   assert.equal(f.one('test-scene'),scene);
   assert.equal(f.motion('go-sheet-underlay'),undefined);
   assert.equal(f.hidden('test-scene'),true);
+});
+
+test('underlay recedes only for small iOS fluid windows and recedes with the sheet',t=>{
+  const f=fixture(t,{os:'ios'});
+  f.update([{key:'one'}],{fluidMotion:true,topInset:45});f.measure('one');
+  act(()=>f.last().finish());
+  const motion=f.motion('go-sheet-underlay');
+  assert.equal(read(motion[1].scale),.94);
+  assert.equal(read(motion[0].translateY),45-800*(1-.94)/2);
+  f.update([{key:'one'}],{fluidMotion:false});
+  assert.equal(f.motion('go-sheet-underlay'),undefined);
+  f.update([{key:'one'}],{fluidMotion:true,reducedMotion:true});
+  assert.equal(f.motion('go-sheet-underlay'),undefined);
 });

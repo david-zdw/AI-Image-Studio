@@ -25,13 +25,15 @@ import studio.imagelab.mobile.R;
 /** One short, rate-limited UI effect shared across the four lens wheels. */
 public final class WheelFeedbackModule extends ReactContextBaseJavaModule implements LifecycleEventListener {
     private static final String TAG = "StudioWheelFeedback";
-    private static final long MIN_INTERVAL_MS = 64;
+    // Match the JS gate; the 43 ms sample always finishes within one interval.
+    private static final long MIN_INTERVAL_MS = 60;
     private static final long MAX_INPUT_AGE_MS = 120;
-    private static final float CLICK_GAIN = 0.74f;
+    private static final float CLICK_GAIN = 0.92f;
 
     interface ClickSample {
         boolean ready();
         int play();
+        void stop(int streamId);
         void close();
     }
 
@@ -50,6 +52,7 @@ public final class WheelFeedbackModule extends ReactContextBaseJavaModule implem
     private long lastDetent = -MIN_INTERVAL_MS;
     private long lastPlayback = -MIN_INTERVAL_MS;
     private long sampleGeneration;
+    private int activeStream;
     private ClickSample sample;
     private ColdClick coldClick;
 
@@ -94,6 +97,11 @@ public final class WheelFeedbackModule extends ReactContextBaseJavaModule implem
         UiThreadUtil.runOnUiThread(() -> {
             panelOpen = false;
             coldClick = null;
+            if (sample != null && activeStream != 0) {
+                try { sample.stop(activeStream); }
+                catch (RuntimeException unavailable) { /* Teardown must not crash the host. */ }
+            }
+            activeStream = 0;
             // Keep the tiny decoded sample until backgrounding so reopening is warm.
             // Retain the rate gate too: close/reopen must not create back-to-back clicks.
         });
@@ -179,7 +187,10 @@ public final class WheelFeedbackModule extends ReactContextBaseJavaModule implem
         long now = SystemClock.uptimeMillis();
         if (sample == null || !sample.ready() || now - lastPlayback < MIN_INTERVAL_MS) return;
         int streamId = sample.play();
-        if (streamId != 0) lastPlayback = now;
+        if (streamId != 0) {
+            activeStream = streamId;
+            lastPlayback = now;
+        }
         debug("play wheel=" + wheel + " stream=" + streamId + " ageMs=" + (now - postedAt) + " cold=" + coldStart);
     }
 
@@ -207,6 +218,7 @@ public final class WheelFeedbackModule extends ReactContextBaseJavaModule implem
         ++sampleGeneration;
         ClickSample previous = sample;
         sample = null;
+        activeStream = 0;
         loadTried = false;
         lastDetent = -MIN_INTERVAL_MS;
         lastPlayback = -MIN_INTERVAL_MS;
@@ -263,6 +275,7 @@ public final class WheelFeedbackModule extends ReactContextBaseJavaModule implem
 
         @Override public boolean ready() { return ready; }
         @Override public int play() { return pool.play(sampleId, CLICK_GAIN, CLICK_GAIN, 1, 0, 1f); }
+        @Override public void stop(int streamId) { pool.stop(streamId); }
         @Override public void close() {
             ready = false;
             try { pool.setOnLoadCompleteListener(null); }

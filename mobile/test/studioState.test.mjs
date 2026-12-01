@@ -79,6 +79,11 @@ test('unknown, failed and active receipts cannot trigger a recovery even with st
   }
   assert.match(describeJob({phase:'unknown',active:false,error:'https://example.invalid/private'}).detail,/不会自动重发/);
 });
+test('long generation and trusted status explain background delivery without offering another order',()=>{
+  const sync=describeJob({phase:'generating',active:true}),async=describeJob({phase:'remote',active:true});
+  assert.match(sync.detail,/后台/);assert.match(sync.detail,/不必再点生成/);assert.equal(sync.primary,undefined);
+  assert.match(async.detail,/间隔查询原单/);assert.match(async.detail,/自动下载并保存/);assert.equal(async.primary,undefined);
+});
 test('polling ignores identical journal views but detects completion and claim capability changes',()=>{
   const a={id:'a',phase:'remote',active:true,canRetrieve:false};assert.ok(sameJobs([a],[{...a}]));
   for(const patch of [{id:'b'},{active:false},{phase:'local'},{error:'稍后再试'},{canRetrieve:true}])assert.equal(sameJobs([a],[{...a,...patch}]),false);

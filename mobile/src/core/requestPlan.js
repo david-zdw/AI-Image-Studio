@@ -31,6 +31,9 @@ function makeTarget(id, base, url, resolved) {
 export function generationPlan(id, settings, input) {
   const {preset,config,resolved,base} = resolveMobile(id,settings);
   const built = buildRequestBody(preset,config,input);
+  // These two historical fields participate in the frozen waiting-order fingerprint. Do not
+  // use them as JS timers or change them across upgrades: StudioHttp owns the actual native
+  // budgets (15 min for generation/status windows, 5 min for the complete download window).
   return {...makeTarget(id,base,buildEndpointUrl(config,built.endpointPath),resolved), method:'POST', body:built.body, files:built.files||[], encoding:built.mode||'json', model:built.model, size:built.size, ratio:built.ratio, quality:built.quality, referenceCount:built.referenceCount, generationTimeoutMs:300_000, retrievalTimeoutMs:120_000, retryGeneration:false};
 }
 export function modelListPlan(id, settings) {

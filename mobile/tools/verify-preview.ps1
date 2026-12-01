@@ -1,17 +1,28 @@
 [CmdletBinding()]
 param(
-    [string]$Apk = (Join-Path $PSScriptRoot '../android/app/build/outputs/apk/preview/app-preview.apk'),
+    [string]$Apk,
     [string]$Sdk = $(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }),
-    [ValidatePattern('^\d+\.\d+\.\d+-public-preview$')][string]$ExpectedVersion = '0.14.0-public-preview',
-    [ValidateRange(1,2147483647)][int]$ExpectedCode = 15,
-    # Supply the trusted public certificate SHA-256 for the build being verified.
+    [ValidatePattern('^\d+\.\d+\.\d+-public-preview$')][string]$ExpectedVersion,
+    [ValidateRange(1,2147483647)][int]$ExpectedCode = 19,
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedCertificateSha256,
-    [string]$MetroBundle = (Join-Path $PSScriptRoot '../android/app/build/intermediates/studioJs/index.android.js'),
-    [string]$MetroMap = (Join-Path $PSScriptRoot '../android/app/build/intermediates/studioJs/index.android.map'),
-    [string]$BuiltHermes = (Join-Path $PSScriptRoot '../android/app/build/generated/studioBundle/assets/index.android.bundle')
+    [string]$MetroBundle,
+    [string]$MetroMap,
+    [string]$BuiltHermes
 )
 $ErrorActionPreference = 'Stop'
+# Under Windows PowerShell 5.1 -File, $PSScriptRoot may not be available in parameter defaults.
 $verifierRoot = $PSScriptRoot
+if (-not $Apk) { $Apk = Join-Path $verifierRoot '../android/app/build/outputs/apk/preview/app-preview.apk' }
+if (-not $MetroBundle) { $MetroBundle = Join-Path $verifierRoot '../android/app/build/intermediates/studioJs/index.android.js' }
+if (-not $MetroMap) { $MetroMap = Join-Path $verifierRoot '../android/app/build/intermediates/studioJs/index.android.map' }
+if (-not $BuiltHermes) { $BuiltHermes = Join-Path $verifierRoot '../android/app/build/generated/studioBundle/assets/index.android.bundle' }
+if (-not $ExpectedVersion) {
+    $ExpectedVersion = switch ($ExpectedCode) {
+        15 { '0.14.0-public-preview' }
+        19 { '0.18.0-public-preview' }
+        default { throw 'Provide -ExpectedVersion for other public versions.' }
+    }
+}
 if (-not $Sdk) { throw 'Provide -Sdk pointing to the SDK containing build-tools/35.0.0.' }
 $Apk = (Resolve-Path -LiteralPath $Apk).Path
 $tools = Join-Path (Resolve-Path -LiteralPath $Sdk).Path 'build-tools/35.0.0'
@@ -70,9 +81,49 @@ function Assert-PackagedHermes($Entry) {
     try { $shipped = [BitConverter]::ToString($digest.ComputeHash($input)).Replace('-','') }
     finally { $digest.Dispose(); $input.Dispose() }
     Assert-Rule ($shipped -ceq (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash) 'APK Hermes bytes differ from retained build output'
-    $null = Invoke-Checked 'node' @((Join-Path $verifierRoot 'verify-bundle-sources.cjs'),$mobile,$js,$map)
-    Assert-Rule ($metroHash -ceq (Get-FileHash -LiteralPath $js -Algorithm SHA1).Hash) 'Metro JS changed during verification'
-    return $shipped.ToLowerInvariant()
+    $gate = Join-Path $verifierRoot 'verify-bundle-sources.cjs'
+    $jsHash = (Get-FileHash -LiteralPath $js -Algorithm SHA256).Hash.ToLowerInvariant()
+    $mapHash = (Get-FileHash -LiteralPath $map -Algorithm SHA256).Hash.ToLowerInvariant()
+    $check = (Invoke-Checked 'node' @($gate,$mobile,$js,$map,[string]$ExpectedCode,'--json')) | ConvertFrom-Json
+    Assert-Rule ($check.sourceModules -gt 0 -and $check.interactionMarkers -gt 0) 'matching executable Metro factory checks'
+    if ($ExpectedCode -ge 17) { Assert-Rule ($check.preview16Checks -gt 0) 'missing 0.16 executable contracts' }
+    if ($ExpectedCode -ge 18) { Assert-Rule ($check.preview17Checks -gt 0) 'missing 0.17 executable contracts' }
+    Assert-Rule ($metroHash -ceq (Get-FileHash -LiteralPath $js -Algorithm SHA1).Hash -and
+        $jsHash -ieq (Get-FileHash -LiteralPath $js -Algorithm SHA256).Hash -and
+        $mapHash -ieq (Get-FileHash -LiteralPath $map -Algorithm SHA256).Hash) 'Metro JS or source map changed during verification'
+    return [pscustomobject]@{sha256=$shipped.ToLowerInvariant(); jsSha256=$jsHash; mapSha256=$mapHash; checks=$check}
+}
+
+function Assert-MechanicalDetent($entry, [string]$sha256) {
+    # Validate the actual packaged RIFF, not a name or a generated file on disk.
+    $inputStream = $entry.Open(); $buffer = [IO.MemoryStream]::new()
+    try { $inputStream.CopyTo($buffer); $wav = $buffer.ToArray() }
+    finally { $buffer.Dispose(); $inputStream.Dispose() }
+    $ascii = [Text.Encoding]::ASCII
+    Assert-Rule ($wav.Length -ge 44 -and $ascii.GetString($wav,0,4) -ceq 'RIFF' -and
+        $ascii.GetString($wav,8,4) -ceq 'WAVE' -and [BitConverter]::ToUInt32($wav,4) -eq ($wav.Length - 8)) 'valid 0.17 detent RIFF/WAVE'
+    $fmt = $false; $frames = 0
+    for ($offset = 12; $offset -lt $wav.Length; $offset = $end) {
+        Assert-Rule ($offset + 8 -le $wav.Length) 'complete detent WAV chunk header'
+        $tag = $ascii.GetString($wav,$offset,4)
+        $size = [BitConverter]::ToUInt32($wav,$offset + 4)
+        $payload = $offset + 8
+        $end = $payload + [long]$size + ($size % 2)
+        Assert-Rule ($end -le $wav.Length) 'bounded detent WAV chunk'
+        if ($tag -ceq 'fmt ') {
+            Assert-Rule (-not $fmt -and $size -ge 16 -and [BitConverter]::ToUInt16($wav,$payload) -eq 1 -and
+                [BitConverter]::ToUInt16($wav,$payload + 2) -eq 1 -and [BitConverter]::ToUInt32($wav,$payload + 4) -eq 48000 -and
+                [BitConverter]::ToUInt32($wav,$payload + 8) -eq 96000 -and [BitConverter]::ToUInt16($wav,$payload + 12) -eq 2 -and
+                [BitConverter]::ToUInt16($wav,$payload + 14) -eq 16) '0.17 detent is mono 48 kHz PCM16'
+            $fmt = $true
+        } elseif ($tag -ceq 'data') {
+            Assert-Rule ($fmt -and $frames -eq 0 -and $size -gt 0 -and $size % 2 -eq 0) 'unique aligned PCM sample data'
+            $frames = [int]($size / 2)
+        }
+    }
+    Assert-Rule ($fmt -and $frames -ge 1920 -and $frames -le 2304) '0.17 detent is a short 40-48 ms sample'
+    Assert-Rule ($sha256 -ieq '5074d8209ad8e954e04ab55f51d6c7d14823249244a4caaac07f7dee9678d0e9') 'frozen 0.17 mechanical detent SHA-256'
+    return [pscustomobject]@{member=$entry.FullName; sha256=$sha256.ToLowerInvariant(); sampleRateHz=48000; channels=1; bitsPerSample=16; frames=$frames}
 }
 
 function Test-Archive([string]$nativePath, [string]$fullPath) {
@@ -87,6 +138,7 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
     $perms = [regex]::Matches($manifest,"(?m)^uses-permission(?:-sdk-\d+)?: name='([^']+)'") | ForEach-Object { $_.Groups[1].Value }
     $requires = @('android.permission.INTERNET')
     if ($ExpectedCode -ge 11) { $requires += @('android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_DATA_SYNC') }
+    if ($ExpectedCode -ge 18) { $requires += 'android.permission.WAKE_LOCK' }
     $allowed = $requires + "$package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
     $unexpected = @($perms | Where-Object { $_ -notin $allowed })
     $missing = @($requires | Where-Object { $_ -notin $perms })
@@ -96,10 +148,19 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
     # 0.10 allows user-configured HTTP only through its application-owned gateway.
     # This check verifies the OS capability, not the gateway's per-request enforcement.
     $cleartext = $ExpectedCode -ge 11
+    $workService = $null
     if ($cleartext) {
         Assert-Rule ($tree -match 'android:usesCleartextTraffic[^\r\n]*(0xffffffff|true)\s*(\r?\n|$)') 'user-configured HTTP capability'
-        $service = [regex]::Matches($tree,'(?m)^([ \t]*)E: service[^\r\n]*(?:\r?\n\1[ \t]+A:[^\r\n]*)*') | Where-Object { $_.Value -match 'android:name[^\r\n]*"studio\.imagelab\.bridge\.StudioWorkService"' } | Select-Object -First 1
-        Assert-Rule ($null -ne $service -and $service.Value -match 'android:exported[^\r\n]*0x0(?:\r?\n|$)' -and $service.Value -match 'android:foregroundServiceType[^\r\n]*0x1(?:\r?\n|$)') 'private dataSync foreground task service'
+        $services = @([regex]::Matches($tree,'(?m)^([ \t]*)E: service(?:[ \t][^\r\n]*)?(?:\r?\n\1[ \t]+A:[^\r\n]*)*') |
+            Where-Object { $_.Value -match '(?m)^[ \t]+A: android:name[^\r\n]*"studio\.imagelab\.bridge\.StudioWorkService"' })
+        Assert-Rule ($services.Count -eq 1) 'one private StudioWorkService manifest node'
+        $attrs = $services[0].Value
+        Assert-Rule ($attrs -match '(?m)^[ \t]+A: android:exported[^\r\n]*(?:=|\))0x0+\r?$' -and
+            $attrs -match '(?m)^[ \t]+A: android:foregroundServiceType[^\r\n]*(?:=|\))0x0*1\r?$') 'private dataSync foreground task service'
+        if ($ExpectedCode -ge 18) {
+            Assert-Rule ($attrs -match '(?m)^[ \t]+A: android:stopWithTask[^\r\n]*(?:=|\))0x0+\r?$') 'StudioWorkService must not stop when task is removed'
+            $workService = [ordered]@{ name='studio.imagelab.bridge.StudioWorkService'; foregroundType='dataSync'; exported=$false; stopWithTask=$false }
+        }
     } else {
         Assert-Rule ($tree -match 'android:usesCleartextTraffic[^\r\n]*0x0\s*$|android:usesCleartextTraffic[^\r\n]*0x0[\r\n]') 'cleartext disabled'
     }
@@ -131,7 +192,7 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
     $zip = [IO.Compression.ZipFile]::OpenRead($fullPath)
     try {
         $entries = @($zip.Entries | ForEach-Object { $_.FullName })
-        foreach ($name in 'lib/arm64-v8a/libhermes.so','lib/arm64-v8a/libreactnative.so','lib/arm64-v8a/libgifimage.so','assets/notices/artwork.txt','assets/notices/JS-NOTICES.txt','assets/notices/motion-reference.txt','assets/notices/native-dependencies.txt') {
+        foreach ($name in 'lib/arm64-v8a/libhermes.so','lib/arm64-v8a/libreactnative.so','lib/arm64-v8a/libgifimage.so','assets/notices/artwork.txt','assets/notices/JS-NOTICES.txt','assets/notices/motion-reference.txt','assets/notices/native-dependencies.txt','assets/notices/native-dependency-licenses.txt') {
             Assert-Rule ($entries -contains $name) $name
         }
         Assert-Rule (@($entries | Where-Object { $_ -match '\.(zip|map|keystore|jks)$' -or ($_ -match '^lib/' -and $_ -notmatch '^lib/arm64-v8a/') }).Count -eq 0) 'built-in archive, map, key file, or other ABI'
@@ -163,17 +224,21 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
                 try { $actual = [BitConverter]::ToString($digest.ComputeHash($inputStream)).Replace('-','') } finally { $digest.Dispose(); $inputStream.Dispose() }
                 if (-not $expectedHash) { $expectedHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash }
                 Assert-Rule ($actual -ieq $expectedHash) "resource content: $logical"
+                if ($ExpectedCode -ge 18 -and $logical -ceq 'raw/studio_wheel_detent') { return (Assert-MechanicalDetent $item $actual) }
             }
             foreach ($mm in 14,18,24,35,40,50,65,85,100,135,200) { foreach ($band in 'open','soft','middle','deep','closed') {
                 Assert-ResourceBytes "drawable/src_assets_lenspreview_window_${mm}_${band}" (Join-Path $PSScriptRoot "../src/assets/lens-preview/window_${mm}_${band}.jpg")
             } }
             $lensFramesMatched = $members.Count
             Assert-Rule ($lensFramesMatched -eq 55) '11 focal lengths x 5 depth bands must be packaged'
+            $detentProof = $null
             if ($ExpectedCode -le 12) {
                 # The signed 0.9–0.11 archives share this detent; 0.12 uses a new sound.
                 Assert-ResourceBytes 'raw/studio_wheel_detent' '' '883d264a744868a30461668f52836ab56cf322af54d8c0cac0a0b0e15bad2888'
+            } elseif ($ExpectedCode -lt 18) {
+                Assert-ResourceBytes 'raw/studio_wheel_detent' '' '457b023ade811997735152f279dca45e1e39d0a2332bd03919b363befe1dc5ea'
             } else {
-                Assert-ResourceBytes 'raw/studio_wheel_detent' (Join-Path $PSScriptRoot '../android/app/src/main/res/raw/studio_wheel_detent.wav')
+                $detentProof = Assert-ResourceBytes 'raw/studio_wheel_detent' (Join-Path $PSScriptRoot '../android/app/src/main/res/raw/studio_wheel_detent.wav')
             }
             $detentMatched = $true
             if ($ExpectedCode -ge 13) {
@@ -182,6 +247,14 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
                 Add-Type -AssemblyName System.Drawing
                 $heartMasksMatched = 0
                 $heartDir = Join-Path $PSScriptRoot '../src/library'
+                # Row-major alpha bytes from the signed 0.16 asset lineage. For
+                # historical builds require their outline; selected fill stays unchanged.
+                $legacyAlpha = @{
+                    outline=@('50ab49a7652df38f52502b98ae40177ac9fa3f0fdad242dee6086c57350eba11','86758879720ec594c801149e2228960cc45f6c46a59a8b809dc64f5af340ca7a','5a51720933d9f9acc88d659b42580dd191baa0b88c7194caee501c2b1ce5bdf4','4496a84f0ffa5a6e2cd9f4c89bd116aaf67094740b285c085e8e0a7e7f8c12a1');
+                    edge=@('1ca94b52fc4c4d78189db9e48c99c4cf3a1767c4eca2028a35625f11fcddb4ea','563d0673e3775e8dd1ada9acd782ddcdf78adc93b36f811403e5eb53b60021f7','1b687d0bc0c9362e22b03fa6f0d6fe5b6643d778eea81c78039f68e75a3a4979','156c128b3a59a39ea05288cfd5690fc25deb5cdb8f126ade78157685a8db3256');
+                    fill=@('74594befcb5bcd3275b3b9de51ff8952abd3e5d7aa907789ea4bd8e4a2567ecb','513931cdfa437e8631f776c14ca813c366e3b854feb010443070ff58adfb897e','b192f97b7dc2f7769d6daed06344325ff6f4cb067c864166c5939f5c76a26aa4','8cc8ddec3563cc68d9f49b8e31a935aa31fd0ca3d229372c0c914f612b54c192')
+                }
+                $heartAlphaProof = [ordered]@{}
                 foreach ($kind in 'outline','edge','fill') {
                     $logical = "drawable/src_library_heart$kind"
                     $header = [regex]::Match($compiled, ('(?m)^[ \t]*resource 0x[0-9a-fA-F]+ ' + [regex]::Escape($logical) + '[ \t]*\r?$((?:\n[ \t]+\([^\r\n]+\)[^\r\n]*\r?)*)'))
@@ -203,22 +276,32 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
                             $inputStream.CopyTo($png); $png.Position = 0
                             $actualMask = [Drawing.Bitmap]::new($png)
                             try {
-                                $sourceMask = [Drawing.Bitmap]::new($maskPath)
+                                $sourceMask = if ($ExpectedCode -ge 18) { [Drawing.Bitmap]::new($maskPath) } else { $null }
                                 try {
                                     $size = 24 * $density
-                                    Assert-Rule ($actualMask.Width -eq $size -and $actualMask.Height -eq $size -and $sourceMask.Width -eq $size -and $sourceMask.Height -eq $size) "24-unit heart mask: $logical/${density}x"
-                                    $width = 0.0
+                                    Assert-Rule ($actualMask.Width -eq $size -and $actualMask.Height -eq $size -and
+                                        ($null -eq $sourceMask -or ($sourceMask.Width -eq $size -and $sourceMask.Height -eq $size))) "24-unit heart mask: $logical/${density}x"
+                                    $width = 0.0; $alphaBytes = [byte[]]::new($size * $size)
                                     $sampleY = [int][Math]::Floor(8.5 * $density)
                                     for ($y = 0; $y -lt $size; $y++) { for ($x = 0; $x -lt $size; $x++) {
                                         $alpha = $actualMask.GetPixel($x,$y).A
-                                        if ($alpha -ne $sourceMask.GetPixel($x,$y).A) { throw "APK check failed: heart alpha mismatch at ${x},${y}: $logical/${density}x" }
+                                        $alphaBytes[$y * $size + $x] = $alpha
+                                        if ($null -ne $sourceMask -and $alpha -ne $sourceMask.GetPixel($x,$y).A) { throw "APK check failed: heart alpha mismatch at ${x},${y}: $logical/${density}x" }
                                         if ($y -eq $sampleY -and $x -lt 5 * $density) { $width += $alpha / 255.0 }
                                     } }
+                                    $hasher = [Security.Cryptography.SHA256]::Create()
+                                    try { $alphaHash = [BitConverter]::ToString($hasher.ComputeHash($alphaBytes)).Replace('-','').ToLowerInvariant() }
+                                    finally { $hasher.Dispose() }
+                                    if ($ExpectedCode -lt 18 -or $kind -eq 'fill') {
+                                        Assert-Rule ($alphaHash -ceq $legacyAlpha[$kind][$density - 1]) "unchanged historical heart alpha: $logical/${density}x"
+                                    }
+                                    $heartAlphaProof["$kind/${density}x"] = $alphaHash
                                     if ($kind -ne 'fill') {
                                         $stroke = if ($kind -eq 'edge') { 2 } else { 1 }
-                                        Assert-Rule ([Math]::Abs($width / $density - $stroke) -le 0.15) "thin $kind stroke: $logical/${density}x"
+                                        $tolerance = if ($ExpectedCode -ge 18) { $stroke /= 2; 0.10 } else { 0.15 }
+                                        Assert-Rule ([Math]::Abs($width / $density - $stroke) -le $tolerance) "thin $kind stroke: $logical/${density}x"
                                     }
-                                } finally { $sourceMask.Dispose() }
+                                } finally { if ($null -ne $sourceMask) { $sourceMask.Dispose() } }
                             } finally { $actualMask.Dispose() }
                         } finally { $png.Dispose(); $inputStream.Dispose() }
                         $heartMasksMatched++
@@ -283,10 +366,14 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
                     if ($ExpectedCode -ge 15) {
                         Assert-Rule (@($entries | Where-Object { $_ -ceq 'assets/index.android.bundle' }).Count -eq 1) 'unique production Hermes ZIP member'
                         $retired += @('CreationPager','CreationSide','creation-pager','creation-pager-track','creation-pane-')
-                        $hermesSha256 = Assert-PackagedHermes $entry
+                        $bundleProof = Assert-PackagedHermes $entry
                         # Hermes string-table presence is supplemental; the matching Metro executable
                         # gate above verifies event handlers, mounts and effective props.
                         $markers += @('library-shelf-scroll','results-work-menu','results-selection-delete','settings-profile-section')
+                    }
+                    if ($ExpectedCode -ge 16) {
+                        $markers += @('home-commands','home-command-sheet','command-toggle-prompt','command-new-style','command-style-name',
+                            'command-save-style','command-apply','pending-regenerate','pending-cause-reason','pending-refresh')
                     }
                     $table = Get-HermesStrings $entry
                     foreach ($marker in $markers) {
@@ -314,9 +401,13 @@ function Test-Archive([string]$nativePath, [string]$fullPath) {
         sha256=(Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash.ToLowerInvariant();
         certificateSha256=$cert; minSdk=24; targetSdk=34; abi='arm64-v8a';
         v2SignatureVerified=$true; zipAlignmentChecked=$true; hermesBytes=$bytes; hermesHeader=$magic;
-        permissions=@($perms); cleartext=$cleartext; debuggable=$false; backup=$false;
+        permissions=@($perms); cleartext=$cleartext; debuggable=$false; backup=$false; workService=$workService;
         lensFrameDigestsMatched=$lensFramesMatched; detentDigestMatched=$detentMatched;
-        heartMasksMatched=$heartMasksMatched; hermesMarkersMatched=$hermesMarkersMatched; hermesSha256=$hermesSha256
+        heartMasksMatched=$heartMasksMatched; hermesMarkersMatched=$hermesMarkersMatched; hermesSha256=$bundleProof.sha256;
+        metroJsSha256=$bundleProof.jsSha256; metroSourceMapSha256=$bundleProof.mapSha256;
+        sourceModulesMatched=$bundleProof.checks.sourceModules; executableInteractionChecks=$bundleProof.checks.interactionMarkers;
+        preview16Checks=$bundleProof.checks.preview16Checks; preview17Checks=$bundleProof.checks.preview17Checks;
+        mechanicalDetent=$detentProof; heartAlphaSha256=$heartAlphaProof
     }
 }
 

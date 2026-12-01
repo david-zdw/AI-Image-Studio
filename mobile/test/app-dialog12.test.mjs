@@ -21,6 +21,14 @@ test('任务详情上的放弃确认复用单一遮罩；取消、Back、空白�
     assert.match(u.node('app-dialog-message').props.children,/只移除本机记录.*不撤销服务商订单，也不会退款。.*不能再用这条本机记录取回原图/);
     assert.equal(u.node('app-dialog-confirm').props.accessibilityLabel,'放弃记录');
     assert.equal(u.node('app-dialog-cancel').props.accessibilityLabel,'取消');
+    const style=n=>Object.assign({},...[n.props.style].flat(Infinity).filter(Boolean));
+    const confirm=u.node('app-dialog-confirm'),cancel=u.node('app-dialog-cancel');
+    for(const key of [confirm,cancel]){assert.ok(style(key).minHeight>=48);assert.equal(key.props.accessibilityRole,'button');}
+    const dangerFace=style(u.node('app-dialog-confirm-face')),neutralFace=style(u.node('app-dialog-cancel-face'));
+    assert.equal(dangerFace.borderRadius,999);assert.equal(neutralFace.borderRadius,999);
+    assert.equal(dangerFace.backgroundColor,'#e69089','uses the dark theme destructive role, not a white system dialog');
+    assert.notEqual(neutralFace.backgroundColor,dangerFace.backgroundColor);
+    assert.notEqual(style(u.node('app-dialog')).backgroundColor,'#ffffff');
     assert.equal(raw(u,'go-sheet-backdrop').length,1);
     assert.equal(raw(u,'pending-sheet')[0].props.pointerEvents,'none');
     assert.equal(u.id('pending-forget').length,0);

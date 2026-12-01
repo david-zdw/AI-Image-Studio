@@ -22,7 +22,7 @@ async function mount(t,props){
   const nodes=id=>root.root.findAll(n=>typeof n.type==='string'&&n.props.testID===id);
   const get=id=>{const hits=nodes(id);assert.equal(hits.length,1,id);return hits[0];};
   const emit=(id,name,value)=>act(async()=>get(id).props[name](value));
-  return {root,get,nodes,emit,offsets,keyboard:event=>act(async()=>emitKeyboard(event))};
+  return {root,get,nodes,emit,offsets,update:next=>act(async()=>root.update(React.createElement(Results,next))),keyboard:event=>act(async()=>emitKeyboard(event))};
 }
 
 test('相册只有本机图片，首张和末张同尺寸，提示词只在无障碍名称和点击后可用',async t=>{
@@ -66,4 +66,29 @@ test('悬浮搜索数量位于内部右端，跟随键盘，预留最后一行�
   assert.equal(v.get('results-search-count').props.children,1);assert.ok(v.get('results-work-b'));
   assert.equal(v.nodes('results-work-a').length,0);
   await v.keyboard('keyboardDidHide');assert.equal(bottom(),76);assert.equal(padding(),144);
+});
+
+test('点开作品附上实时且与网格同顺序的已筛选相册；背景清空不会保留旧数据',async t=>{
+  const make=(id,prompt)=>({...photo(id,prompt),media:{...work.media,file:`${id}-original.jpg`,uri:`file:///studio/${id}-original.jpg`,thumb:`file:///studio/${id}-thumb.jpg`}});
+  const a=make('a','山谷 A'),b=make('b','湖面 B'),c=make('c','山谷 C'),duplicate=make('a','山谷重复');
+  const invalid={...make('invalid','山谷无效'),media:{uri:'https://example.invalid/remote.jpg'}},opened=[];
+  const onView=(item,album)=>opened.push({item,album});
+  const v=await mount(t,{history:[a,invalid,b,c,duplicate],onView});
+  await v.emit('results-search','onChangeText','山谷');await v.emit('results-work-c','onPress');
+  const [{item,album}]=opened,ids=()=>album.getSnapshot().map(entry=>entry.item.id);
+  assert.equal(item,c);assert.deepEqual(ids(),['a','c']);
+  let signals=0;const unsubscribe=album.subscribe(()=>signals++);t.after(unsubscribe);
+  await v.update({history:[c,b,a],active:false,onView});
+  assert.deepEqual(ids(),['c','a'],'inactive grid continues publishing its filtered sequence');
+  const c2={...c,prompt:'山谷 C 已刷新'};
+  await v.update({history:[c2,b,a],active:false,onView});
+  assert.equal(album.getSnapshot()[0].item,c2);
+  const thumb=v.get('results-work-c').findByType('Image');
+  await act(async()=>thumb.props.onError());
+  assert.equal(album.getSnapshot()[0].uri,c.media.uri);
+  assert.equal(album.getSnapshot()[0].thumb,undefined,'a broken thumbnail is not loaded again in the viewer');
+  const original=v.get('results-work-c').findByType('Image');
+  await act(async()=>original.props.onError());assert.deepEqual(ids(),['a']);
+  await v.update({history:[],active:false,onView});
+  assert.deepEqual(ids(),[]);assert.equal(signals,5);
 });

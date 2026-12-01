@@ -11,7 +11,7 @@ const host=node=>typeof node.type==='string';
 const ancestor=(node,match)=>{for(let n=node.parent;n;n=n.parent)if(host(n)&&match(n))return n;};
 const buttons=node=>node.findAllByType('Pressable').map(n=>n.props.testID);
 
-async function mount(t,{width=393,height=800,fontScale=1,reduced=true,appearance='light',nativeIme=false}={}){
+async function mount(t,{width=393,height=800,fontScale=1,reduced=true,appearance='light',nativeIme=false,prompt='一直保留的草稿'}={}){
   const {rn,emitBack,emitKeyboard}=makeRN({}),opens=[],scrolls=[];
   let imeObserver;
   if(nativeIme){
@@ -26,7 +26,7 @@ async function mount(t,{width=393,height=800,fontScale=1,reduced=true,appearance
   const dismiss=rn.Keyboard.dismiss;rn.Keyboard.dismiss=()=>{opens.push('dismiss');dismiss();};
   const [{default:Home},{GoSheetHost},{Ink},{default:TabBar}]=loadSource(rn,['ui/Home.js','ui/GoSheet.js','ui/kit.js','ui/TabBar.js']);
   const draft={provider:'agnes',profile:{model:work.model,ratio:'1:1',size:'1K'},cap:{maxRefs:3,models:[work.model]},
-    mode:{outputFormat:'png'},lens:{label:'默认'},prompt:'一直保留的草稿',refs:[sample],ready:true,stage:'generating',pending:{phase:'unknown'}};
+    mode:{outputFormat:'png'},lens:{label:'默认'},prompt,refs:[sample],ready:true,stage:'generating',pending:{phase:'unknown'}};
   const props={s:draft,onMain:()=>opens.push('generate'),open:name=>opens.push(`sheet:${name}`),onOpen:name=>opens.push(`destination:${name}`)};
   const element=()=>h(GoSheetHost,{reducedMotion:reduced},h(Ink,{settings:{appearance,fluidMotion:false}},h(Home,{...props})),
     h(TabBar,{active:'home',floating:false}));
@@ -40,6 +40,7 @@ async function mount(t,{width=393,height=800,fontScale=1,reduced=true,appearance
   const face=id=>one(`${id}-face`);
   return {all,one,press,face,opens,scrolls,draft,back:()=>emitBack(),
     keyboard:name=>act(()=>emitKeyboard(name)),nativeIme:visible=>act(()=>imeObserver(visible)),keyboardCache:rn.Keyboard.isVisible,
+    measureWidth:measured=>act(()=>one('home-page').props.onLayout({nativeEvent:{layout:{width:measured}}})),
     update:patch=>act(()=>{Object.assign(props,patch);root.update(element());})};
 }
 
@@ -57,66 +58,128 @@ test('Home dock has symmetric 44 dp faces, 52 dp targets, and four matched 8 dp 
   assert.deepEqual(style(left),style(right));
   assert.equal(style(v.face('home-channel')).width,44);assert.equal(style(v.face('home-lens')).width,44);
   const inset=(style(right).width-style(v.face('home-lens')).width)/2;
-  const leftGap=inset+(style(dock).gap??0)+style(pill).paddingHorizontal;
-  const rightGap=style(pill).paddingHorizontal+(style(dock).gap??0)+inset;
+  const leftGap=inset+style(dock).columnGap;
+  const rightGap=style(dock).columnGap+inset;
   const above=style(v.one('home-composer')).gap+inset;
   const tabTop=ancestor(v.one('tab-track'),n=>style(n).paddingTop===2);
   assert.ok(tabTop,'real TabBar uses 2 dp in-flow padding');
   const columnStyle=flatten(v.one('home-scroll').props.contentContainerStyle);
   assert.equal(columnStyle.paddingHorizontal,style(tabTop).paddingHorizontal);
   assert.deepEqual([leftGap,rightGap,above,inset+columnStyle.paddingBottom+style(tabTop).paddingTop],[8,8,8,8]);
-  const visibleWidth=393-2*columnStyle.paddingHorizontal-style(left).width-style(right).width-2*style(pill).paddingHorizontal;
+  const visibleWidth=393-2*columnStyle.paddingHorizontal-style(left).width-style(right).width-2*style(dock).columnGap;
   assert.equal(visibleWidth,241);
   assert.ok(visibleWidth/style(v.face('home-options')).height>5,'dock remains a wide bar, not a text-sized chip');
 });
 
-for(const [width,height,fontScale] of [[393,800,1],[206,365,2],[790,350,1.75]]){
-  test(`Home keeps Generate at the right edge and adjacent to Inspiration at ${width} dp / ${fontScale}×`,async t=>{
-    const v=await mount(t,{width,height,fontScale}),toolbar=v.one('home-submit-zone'),run=v.one('home-run');
-    const tools=v.one('home-input-actions'),submit=v.one('home-submit-actions');
-    assert.deepEqual(buttons(toolbar),['home-add-ref','home-mention','home-inspiration','home-run']);
-    assert.deepEqual(buttons(tools),['home-add-ref','home-mention']);
-    assert.deepEqual(buttons(submit),['home-inspiration','home-run']);
-    assert.equal(style(toolbar).flexDirection,'row');assert.equal(style(toolbar).flexWrap,'wrap');
-    assert.equal(style(tools).flexShrink,0);assert.equal(style(submit).flexShrink,0);
-    assert.equal(style(submit).marginLeft??style(submit).marginStart,'auto');
-    assert.equal(style(submit).gap+(style(v.one('home-inspiration')).width-style(v.face('home-inspiration')).width)/2,8);
-    const runTarget=style(run),runFace=style(v.face('home-run')),book=style(v.face('home-inspiration'));
-    assert.equal(runTarget.flexShrink,0);
-    assert.equal(runTarget.minHeight,48,'keep the original measured target/row, not a smaller hit area');
-    assert.equal(runTarget.minWidth,108);
-    assert.equal(style(v.one('home-inspiration')).height,44);
-    assert.equal(runFace.height,book.height,'compare visible faces, not Pressable hit box heights');
-    assert.equal(runFace.height,36);
-    assert.equal(runFace.minHeight,undefined);
-    assert.equal(runTarget.justifyContent,'center');
-    assert.equal(style(submit).alignItems,'center');
-    const label=run.findByType('Text');
-    assert.equal(label.children.join(''),'生成图片');
-    assert.equal(label.props.adjustsFontSizeToFit,undefined);
-    assert.equal(label.props.maxFontSizeMultiplier,1.35);
-    assert.deepEqual([style(label).fontSize,style(label).lineHeight],[13,18]);
-    assert.equal(runFace.paddingHorizontal,12);
-    assert.equal(style(v.face('home-run')).borderRadius,999);
-    assert.equal(style(v.face('home-run')).transform,undefined);
-    for(const id of ['home-new-draft','home-add-ref','home-mention','home-inspiration']){
-      const face=style(v.face(id));
-      assert.deepEqual([face.width,face.height,face.borderRadius],[36,36,18],id);
-      assert.ok(face.backgroundColor&&face.borderColor&&face.borderWidth>0,id);
-    }
-    const add=v.one('home-add-ref'),at=v.one('home-mention');
-    assert.equal((style(add).width-style(v.face('home-add-ref')).width+style(at).width-style(v.face('home-mention')).width)/2,8);
-    assert.equal(toolbar.findAll(n=>host(n)&&n.props.testID==='home-character-count').length,0);
-    assert.equal(style(v.one('home-character-count')).textAlign,'right');
-    assert.equal(style(v.one('home-prompt')).height,width===393?344:Math.ceil(24*fontScale)*2+8);
-    const glyph=v.one('home-mention-glyph');
-    assert.equal(glyph.type,'Image');assert.equal(glyph.props.source,'asset:home-mention.png');
-    assert.equal(glyph.props.resizeMode,'contain');assert.equal(glyph.props.accessible,false);
-    assert.equal(style(glyph).width,18);assert.equal(style(glyph).height,18);assert.ok(style(glyph).tintColor);
-    assert.equal(style(v.face('home-mention')).alignItems,'center');assert.equal(style(v.face('home-mention')).justifyContent,'center');
+// Evaluate the x positions from mounted RN styles. The mock renderer itself does not run Yoga.
+function xGeometry(v,width,fontScale,{input,submit:output,dock:expectedDock,stack=false,compact=false}){
+  const page=style(v.one('home-page')),column=flatten(v.one('home-scroll').props.contentContainerStyle);
+  const edge=column.paddingHorizontal,frame=Math.min(width,page.maxWidth),writer=style(v.one('home-writing-pane'));
+  const minX=edge+writer.paddingHorizontal,maxX=frame-minX;
+  const toolbar=v.one('home-submit-zone'),tools=v.one('home-input-actions'),submit=v.one('home-submit-actions');
+  const groups=[tools,submit],ids=groups.map(buttons),run=v.one('home-run'),runTarget=style(run),runFace=style(v.face('home-run'));
+  const label=run.findByType('Text');
+  assert.deepEqual(buttons(toolbar),['home-add-ref','home-mention','home-commands','home-inspiration','home-run']);
+  assert.deepEqual(ids[0].slice(0,2),['home-add-ref','home-mention']);
+  assert.deepEqual(ids[1].slice(-2),['home-inspiration','home-run']);
+  assert.equal(style(toolbar).flexDirection,stack?'column':'row');
+  assert.equal(style(toolbar).flexWrap,'nowrap');
+  assert.equal(style(toolbar).direction,'ltr');
+  if(stack){assert.equal(style(tools).alignSelf,'flex-start');assert.equal(style(submit).alignSelf,'flex-end');}
+  else assert.equal(style(submit).marginLeft,'auto');
+  assert.equal(style(submit).flexWrap,'nowrap');assert.equal(style(submit).alignItems,'center');
+  assert.deepEqual(groups.map(group=>style(group).flexShrink),[0,0]);
+
+  const span=keys=>keys.reduce((total,id)=>{const target=style(v.one(id));return total+target.width+(target.marginLeft||0);},0);
+  const startRight=maxX-span(ids[1]);
+  const place=(keys,start)=>keys.map(id=>{
+    const target=style(v.one(id)),face=style(v.face(id));
+    start+=target.marginLeft||0;
+    assert.equal(target.flexShrink,0,id);
+    assert.ok((target.height??target.minHeight)>=44&&target.width>=44,id);
+    assert.ok(start>=minX&&start+target.width<=maxX,id);
+    const inset=(target.width-(face.width??target.width))/2;
+    const result=[start+inset,start+target.width-inset];start+=target.width;return result;
+  });
+  const leftFaces=place(ids[0],minX),rightFaces=place(ids[1],startRight);
+  assert.deepEqual(leftFaces,input);assert.deepEqual(rightFaces,output);
+  if(!stack)assert.ok(minX+span(ids[0])<=startRight,'targets in the same row do not overlap');
+  assert.equal(rightFaces.at(-1)[1],maxX,'painted Generate face stays flush with the toolbar right edge');
+  assert.equal(rightFaces.at(-1)[0]-rightFaces.at(-2)[1],leftFaces[1][0]-leftFaces[0][1],'book/pill and +/@ have the same visible gap');
+  assert.deepEqual([runTarget.minHeight,runTarget.justifyContent,runFace.height,runFace.borderRadius],[48,'center',36,999]);
+  assert.equal(runTarget.width,runTarget.minWidth,'glyph sizing cannot grow the target into adjacent keys');
+  assert.equal(label.children.join(''),'生成图片');assert.equal(label.props.numberOfLines,1);
+  assert.deepEqual([style(label).fontSize,style(label).lineHeight],[13,18]);
+  assert.equal(runFace.paddingHorizontal,compact?4:12);
+  const required=18+runFace.gap+2*runFace.paddingHorizontal+2*runFace.borderWidth+4*style(label).fontSize*Math.min(fontScale,label.props.maxFontSizeMultiplier);
+  assert.ok(required<=runTarget.width,'room for the spark and all four glyphs at the selected text scale');
+
+  const dock=v.one('home-dock-row'),dockIds=['home-channel','home-options','home-lens'];
+  const [left,pill,right]=dockIds.map(id=>style(v.one(id)));
+  assert.deepEqual(buttons(dock),dockIds);
+  assert.deepEqual([style(dock).flexDirection,style(dock).flexWrap,style(dock).direction],['row','nowrap','ltr']);
+  assert.deepEqual(left,right);assert.equal(pill.flex,1);assert.equal(pill.minWidth,44);
+  assert.equal(pill.height,left.height);assert.ok(left.height>=44);
+  const [leftFace,pillFace,rightFace]=dockIds.map(id=>style(v.face(id)));
+  assert.equal(pillFace.height,leftFace.height);assert.deepEqual([leftFace.width,leftFace.height],[rightFace.width,rightFace.height]);
+  const sideInset=(left.width-leftFace.width)/2,gap=style(dock).columnGap;
+  const pillLeft=edge+left.width+gap,pillRight=frame-edge-right.width-gap;
+  assert.ok(pillRight-pillLeft>=pill.minWidth,'text never expands the center into the fixed sides');
+  const dockFaces=[[edge+sideInset,edge+left.width-sideInset],[pillLeft,pillRight],[frame-edge-right.width+sideInset,frame-edge-sideInset]];
+  assert.deepEqual(dockFaces,expectedDock);
+  assert.equal(dockFaces[1][0]-dockFaces[0][1],dockFaces[2][0]-dockFaces[1][1]);
+  assert.equal(dockFaces[0][0],frame-dockFaces[2][1]);
+}
+
+const normal={input:[[30,66],[74,110]],submit:[[171,207],[215,251],[259,367]],dock:[[24,68],[76,317],[325,369]]};
+const compact={input:[[14,50],[58,94]],submit:[[14,50],[58,94],[102,196]],dock:[[8,52],[60,146],[154,198]],stack:true,compact:true};
+const landscape={input:[[30,66],[74,110]],submit:[[389,425],[433,469],[477,604]],dock:[[24,68],[76,554],[562,606]]};
+const splitWindow={input:[[10,46],[54,90],[98,134]],submit:[[10,46],[54,144]],dock:[[4,40],[48,102],[110,146]],stack:true,compact:true};
+const longPrompt='总是保留这个多行提示词，窗窄或软键盘出现时，正文也不挤占生成按钮。\n'.repeat(45);
+
+for(const [width,height,fontScale,expected] of [[393,800,1,normal],[206,365,2,compact],[790,350,1.75,landscape]]){
+  test(`Home left, right and dock coordinates at ${width} dp / ${fontScale}× with a long draft`,async t=>{
+    const v=await mount(t,{width,height,fontScale,prompt:longPrompt}),input=v.one('home-prompt');
+    xGeometry(v,width,fontScale,expected);
+    assert.equal(input.props.value,longPrompt);assert.ok(v.one('home-prompt-opening'));
+    await v.keyboard('keyboardDidShow');
+    assert.ok(v.one('home-editor-outside'));assert.equal(v.one('home-prompt'),input);
+    xGeometry(v,width,fontScale,expected);
     await v.press('home-run');assert.deepEqual(v.opens,['dismiss','generate']);
   });
 }
+
+test('Home reflows to its measured multi-window width and restores without remounting the editor or right pair',async t=>{
+  const v=await mount(t,{fontScale:2,prompt:longPrompt});
+  const input=v.one('home-prompt'),book=v.one('home-inspiration'),run=v.one('home-run');
+  await v.measureWidth(150);
+  xGeometry(v,150,2,splitWindow);
+  await v.keyboard('keyboardDidShow');
+  xGeometry(v,150,2,splitWindow);
+  assert.equal(v.one('home-prompt'),input);assert.equal(v.one('home-inspiration'),book);assert.equal(v.one('home-run'),run);
+  await v.measureWidth(206);
+  xGeometry(v,206,2,compact);
+  await v.press('home-channel');await v.press('home-options');await v.press('home-lens');
+  assert.deepEqual(v.opens,['dismiss','destination:channel','dismiss','sheet:options','dismiss','sheet:lens']);
+});
+
+test('Home writer tools remain circular and @ keeps its centered mask',async t=>{
+  const v=await mount(t),toolbar=v.one('home-submit-zone');
+  for(const id of ['home-new-draft','home-add-ref','home-mention','home-commands','home-inspiration']){
+    const face=style(v.face(id));
+    assert.deepEqual([face.width,face.height,face.borderRadius],[36,36,18],id);
+    assert.ok(face.backgroundColor&&face.borderColor&&face.borderWidth>0,id);
+  }
+  const add=v.one('home-add-ref'),at=v.one('home-mention');
+  assert.equal((style(add).width-style(v.face('home-add-ref')).width+style(at).width-style(v.face('home-mention')).width)/2,8);
+  assert.equal(toolbar.findAll(n=>host(n)&&n.props.testID==='home-character-count').length,0);
+  assert.equal(style(v.one('home-character-count')).textAlign,'right');
+  const glyph=v.one('home-mention-glyph');
+  assert.equal(glyph.type,'Image');assert.equal(glyph.props.source,'asset:home-mention.png');
+  assert.equal(glyph.props.resizeMode,'contain');assert.equal(glyph.props.accessible,false);
+  assert.equal(style(glyph).width,18);assert.equal(style(glyph).height,18);assert.ok(style(glyph).tintColor);
+  assert.equal(style(v.face('home-mention')).alignItems,'center');assert.equal(style(v.face('home-mention')).justifyContent,'center');
+});
 
 for(const [appearance,reduced] of [['light',true],['dark',false]]){
   test(`Home ${appearance} dock floats above the writing pane and navigation with unclipped native shadows`,async t=>{
@@ -142,12 +205,12 @@ for(const [appearance,reduced] of [['light',true],['dark',false]]){
     for(const id of ['home-channel','home-options','home-lens']){
       const face=v.face(id),[shadow,skin]=face.findAllByType('StudioAcrylicView');
       assert.equal(face.findAllByType('StudioAcrylicView').length,2);
-      assert.equal(shadow.props.variant,'contactShadow');assert.equal(skin.props.variant,'dock');
+      assert.equal(shadow.props.variant,'compactContactShadow','only the three toolbar keys use the half-range falloff');assert.equal(skin.props.variant,'dock');
       assert.equal(shadow.props.radius,22);assert.equal(skin.props.radius,22);
       assert.equal(shadow.props.dark,appearance==='dark');assert.equal(skin.props.dark,appearance==='dark');
       assert.equal(shadow.props.shadowDepth,1,'native depth limit');
       assert.ok(shadow.props.shadowDepth>writerShadow.props.shadowDepth);
-      for(const edge of ['left','top','right','bottom']){assert.equal(style(shadow)[edge],-8);assert.equal(style(skin)[edge],0);}
+      for(const edge of ['left','top','right','bottom']){assert.equal(style(shadow)[edge],-4,'half the previous 8dp outset without moving the face');assert.equal(style(skin)[edge],0);}
       assert.equal(shadow.props.pointerEvents,'none');assert.equal(skin.props.pointerEvents,'none');
       assert.equal(shadow.props.importantForAccessibility,'no-hide-descendants');
       assert.equal(ancestor(shadow,n=>style(n).overflow==='hidden'),undefined);

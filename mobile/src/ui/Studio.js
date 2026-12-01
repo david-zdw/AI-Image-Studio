@@ -20,10 +20,17 @@ import {ConfirmPanel, LensPanel, ParamPanel, PendingPanel, RefPanel} from './Pan
 import {appendRefs, buildInput, capabilities, cleanSettings, mergeMarked, summarizeError} from './model';
 import {applyLensText, lensInfo} from './camera';
 import {adoptInspiration, appendText, createDraftWriter, emptyDraft, restoreDraft, undoInspiration, withoutRef, withText} from './draft';
-import {canClaim, journalJobs, liveJob, sameJobs} from './jobs';
+import {canClaim, canRefillJob, journalJobs, liveJob, sameJobs, taskPrompt} from './jobs';
 
 const say = text => ToastAndroid.show(text, ToastAndroid.LONG);
 const params = ['provider', 'ratio', 'size', 'model', 'options'];
+// Native journal snapshots contain only acyclic JSON. Compare by value, not key order.
+function sameJournalValue(a,b) {
+  if(a===b)return true;
+  if(a==null||b==null||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameJournalValue(a[k],b[k]));
+}
 const hasParentFile = (d, item) => item && d.refs.some(r => r.file === item.media?.file || r.originFile === item.media?.file);
 function Chrome({children, booting}) {
   const t = useInk();
@@ -47,7 +54,7 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
   const approvedOnce=useRef(null),preparing=useRef(null),approvedDraft=useRef(null);
   const [waiting,setWaiting]=useState([]), waitingRef=useRef([]), queueRevision=useRef(0);
   const foreground=useRef(!AppState.currentState||AppState.currentState==='active'),[visible,setVisible]=useState(foreground.current);
-  const accepting=useRef(false),backgroundEpoch=useRef(0),claiming=useRef(new Set()),lastClaim=useRef(new Map());
+  const accepting=useRef(false),backgroundEpoch=useRef(0),claiming=useRef(new Set());
   const close=useCallback(()=>{preparing.current=null;approvedOnce.current=null;approvedDraft.current=null;navigate(null);},[]);
   const dialog=useAppDialog(),viewerDialog=useAppDialog();
   const problem=(err,title='操作未完成',scope=dialog)=>void scope.show({title,message:summarizeError(err),notice:true});
@@ -69,7 +76,9 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
   }
   function setJournal(data) {
     const items=Array.isArray(data.history)?data.history:[], next=journalJobs(data);
-    if(items.length!==works.current.length||items.some((item,i)=>item.id!==works.current[i]?.id)){works.current=items;setHistory(items);}
+    // Album rows are bounded native JSON metadata, not pixels. Keep unchanged rows stable on polls,
+    // but publish a changed file/thumbnail or prompt even if its local work ID stays the same.
+    if(items.length!==works.current.length||items.some((row,i)=>!sameJournalValue(row,works.current[i]))){works.current=items;setHistory(items);}
     if(!sameJobs(jobRows.current,next)){jobRows.current=next;setJobs(next);}
     navigate(old=>old?.name==='pending'&&!next.some(r=>r.id===old.id)?null:old);
   }
@@ -101,32 +110,26 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
     if(alive.current&&ticket===seq.current)setJournal(state);
     return state;
   }
-  async function foregroundRead(epoch,resume){
-    const state=await refresh();
-    if(!resume||!state||!alive.current||!foreground.current||epoch!==backgroundEpoch.current)return;
-    // Resume only operations tied to an existing receipt/file. Unknown POSTs are never replayed.
-    const now=Date.now(),eligible=journalJobs(state).filter(row=>canClaim(row)&&!row.autoBlocked&&!claiming.current.has(row.id)&&now-(lastClaim.current.get(row.id)||0)>30000);
-    await Promise.all(eligible.slice(0,3).map(async row=>{lastClaim.current.set(row.id,now);try{await api.retrieveJob(row.id);}catch{/* A saved receipt stays actionable in Results. */}}));
-    if(eligible.length&&alive.current&&foreground.current)await refresh(false);
-  }
   useEffect(() => {
     alive.current = true; void boot();
     const sub = AppState.addEventListener('change', next => {
       const was=foreground.current;foreground.current=next==='active';setVisible(foreground.current);
-      if(foreground.current){if(hydrated.current)void foregroundRead(backgroundEpoch.current,!was).catch(e=>say(summarizeError(e)));}
+      // Android's host resume claims existing receipts; JS only refreshes what is shown.
+      if(foreground.current){if(hydrated.current)void refresh().catch(e=>say(summarizeError(e)));}
       else {if(was)++backgroundEpoch.current;dialog.dismiss();viewerDialog.dismiss();preparing.current=null;approvedOnce.current=null;approvedDraft.current=null;navigate(old=>old?.name==='confirm'?null:old);if(hydrated.current)void writer.flush().catch(()=>{});}
     });
     return () => {alive.current = false; sub.remove(); if (hydrated.current) void writer.flush().catch(()=>{});};
   }, []);
 
-  const watching=jobs.some(liveJob);
+  const activeWork=jobs.some(liveJob);
+  const watching=activeWork||jobs.some(row=>row.retryScheduled===true);
   useEffect(()=>{
     if(!ready||!visible||!watching)return;
     let stopped=false,timer;
     async function tick(){try{if(foreground.current)await refresh(false);}catch{/* Temporary read failure; keep the last known jobs. */}
-      finally{if(!stopped)timer=setTimeout(tick,1500);}}
+      finally{if(!stopped)timer=setTimeout(tick,activeWork?1500:5000);}}
     timer=setTimeout(tick,250);return ()=>{stopped=true;clearTimeout(timer);};
-  },[ready,visible,watching]);
+  },[ready,visible,watching,activeWork]);
   const id = settings.provider, profile = settings.providers[id], cap = capabilities(id, profile, settings.modes[id]);
 
   function configure(update, persist=api.settings) {
@@ -162,7 +165,7 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
   // A picker can call onClose after onPrompt already moved the user home.
   // Only pop the route that actually owns this close callback.
   const back = () => navigate(old => old === route ? (old?.back || null) : old);
-  const showViewer = (media, item, initialMark = false, backTo = null) => open('viewer', {media, item, initialMark, back:backTo});
+  const showViewer = (media, item, initialMark = false, backTo = null, album = null) => open('viewer', {media, item, initialMark, back:backTo, album});
   const showLibrary = tab => open('library', {tab,...(route?.name==='inspiration'?{back:{name:'inspiration'}}:{})});
   const availableCap = () => {
     const c = cfg.current, p = c.provider;
@@ -256,6 +259,23 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
     const d = local.current;
     if ((d.prompt || d.refs.length || d.focusId || d.lens.enabled) && !await confirm('新建空白草稿？', '清空当前描述、参考图、镜头和续创关系。已保存作品、通道设置和待取回记录不变。', '新建草稿')) return;
     change(emptyDraft, true); close(); say('已新建草稿。');
+  }
+  async function refillJob(jobId) {
+    const epoch=backgroundEpoch.current, before=local.current;
+    const latest=()=>jobRows.current.find(row=>row.id===jobId);
+    const row=latest(), prompt=taskPrompt(row);
+    if(!foreground.current||!canRefillJob(row))return;
+    if(before.prompt.trim()&&before.prompt!==prompt&&!await confirm('替换当前草稿的提示词？',
+      '当前提示词将被这笔任务的原提示词替换；参考图、镜头和通道设置不变。不会提交新任务，也不会删除原任务。','仅回填提示词'))return;
+    const now=latest();
+    if(!alive.current||!foreground.current||epoch!==backgroundEpoch.current||local.current!==before||!canRefillJob(now)||taskPrompt(now)!==prompt)return;
+    if(before.prompt!==prompt){
+      // Unlike ordinary typing, this copies the complete paid prompt. It may
+      // exceed the editor limit when the original request included annotations.
+      change(({undoPrompt,...draft})=>({...draft,prompt}),true);
+    }
+    close();returnToEditor();
+    say(before.refs.length||Number(row.meta?.referenceCount)>0||/@参考图\s*\d+/.test(prompt)?'已回填提示词，参考图未更改，请核对后再手动生成。':'已回填提示词，尚未提交生成。');
   }
   async function prepare() {
     if (!ready || !hydrated.current) {void boot(); return;}
@@ -353,7 +373,7 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
     {page==='home'&&<SceneFrame active {...scene}><Home s={s} open={open} onOpen={open} onMain={safeAction(prepare)} overlay={!!route}/></SceneFrame>}
     {page==='results'&&<SceneFrame active {...scene}><Results history={history} jobs={jobs} ready={ready} queued={queued} onResumeQueued={safeAction(resumeQueued)} onCancelQueued={safeAction(cancelQueued)} bottomInset={listInset}
       active={visible&&!route} resultsBackRef={resultsBackRef} onDeleteWorks={deleteWorks} onShareWork={api.shareImage} onCopyPrompt={api.copyText}
-      onRefresh={async()=>{if(!ready)await boot();else await foregroundRead(backgroundEpoch.current,true);}} onPending={id=>open('pending',{id})} onView={item=>showViewer(item.media,item)} onHome={()=>tabs.select('home')}/></SceneFrame>}
+      onRefresh={async()=>{if(!ready)await boot();else await refresh();}} onPending={id=>open('pending',{id})} onView={(item,album)=>showViewer(item.media,item,false,null,album)} onHome={()=>tabs.select('home')}/></SceneFrame>}
     {tabs.seenInspiration&&<SceneFrame active={page==='inspiration'} {...scene}><InspirationPage active={page==='inspiration'} scrollToTopRef={inspirationTop} bottomInset={listInset} onOpenLibrary={showLibrary} onPrompt={adopt}/></SceneFrame>}
     {page==='settings'&&<SceneFrame active {...scene}><SettingsPanel page focusKey={tabs.focusKey} settings={settings} initialProvider={id} onDirty={tabs.onDirty}
       onProfile={(provider,next,key,confirmedOrigin)=>configure(c=>patchProfile(c,provider,next),value=>api.saveConnection(provider,value,key,confirmedOrigin))} onDisplay={patch=>configure(c=>({...c,...patch}))} onClose={()=>tabs.jump('home')}/></SceneFrame>}
@@ -371,10 +391,10 @@ export default function Studio({LibraryPanel, InspirationPage, api = storage}) {
     {name==='lens'&&<LensPanel lens={draft.lens} wheelSoundEnabled={settings.wheelSoundEnabled} onClose={close}
       onApply={safeAction(next=>{change(v=>({...withText(v,applyLensText(v.prompt,v.lens,next)),lens:lensInfo(next)}),true);close();})}/>}
     {name==='library'&&<LibraryPanel visible initialTab={route.tab} onClose={back} onPrompt={libraryPrompt} onReference={adoptReference}/>}
-    {name==='viewer'&&<Viewer key={route.media.file} media={route.media} item={route.item} initialMark={route.initialMark} onClose={back} dialog={viewerDialog}
+    {name==='viewer'&&<Viewer key={route.media.file} media={route.media} item={route.item} album={route.album} initialMark={route.initialMark} onClose={back} dialog={viewerDialog}
       onEdit={editItem} onUse={media=>{if(!adoptReference(media))throw Error('当前草稿无法接收此图。');}} onMark={mark} onPick={pickMedia} onSample={addSample} onDelete={safeAction(deleteItem,viewerDialog)}/>}
-    {name==='pending'&&selected&&<PendingPanel pending={selected} canRetrieve={canClaim(selected)} onRetrieve={safeAction(()=>claim(selected.id))}
-      onRefresh={safeAction(()=>refresh())} onForget={safeAction(()=>forget(selected.id))} onClose={back}/>}
+    {name==='pending'&&selected&&<PendingPanel key={selected.id} pending={selected} canRetrieve={canClaim(selected)} onRetrieve={safeAction(()=>claim(selected.id))}
+      onRefresh={safeAction(()=>refresh())} onRefill={safeAction(()=>refillJob(selected.id))} onForget={safeAction(()=>forget(selected.id))} onClose={back}/>}
     {name==='confirm'&&<ConfirmPanel queued={route.queued} provider={route.snapshot.id} profile={route.snapshot.profile} refs={route.snapshot.refs} mode={route.snapshot.mode}
       onSubmit={()=>void accept(route.snapshot)} onClose={close}/>}
     <AppDialog dialog={dialog}/>

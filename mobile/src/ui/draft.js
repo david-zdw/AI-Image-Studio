@@ -1,5 +1,6 @@
 import {baseLens, lensInfo} from './camera.js';
 import {dropRef, legalMedia} from './model.js';
+import {appendBeforePromptCommands,splitPromptCommandTail} from './promptCommands.js';
 
 export const PROMPT_LIMIT = 12000;
 export const emptyDraft = () => ({prompt: '', refs: [], lens: {...baseLens}, parentId: '', focusId: ''});
@@ -34,7 +35,9 @@ export function restoreDraft(raw, history = []) {
 }
 
 export function withText(draft, prompt) {
-  if (prompt.length > PROMPT_LIMIT) throw Error('画面描述超过 12000 字，请缩短后再加入。');
+  // An older submitted prompt may also include generated reference notes. Don't truncate it
+  // or prevent the user from shortening it in ordinary, single-character edits.
+  if (prompt.length > Math.max(PROMPT_LIMIT, draft.prompt.length)) throw Error('画面描述超过 12000 字，请缩短后再加入。');
   if (draft.prompt === prompt) return draft;
   // Ordinary typing or a new explicit edit consumes the one-step replacement undo.
   const {undoPrompt, ...next} = draft;
@@ -53,7 +56,8 @@ export function undoInspiration(draft) {
 export function appendText(draft, text) {
   const addition = String(text || '').trim();
   if (!addition) throw Error('没有可追加的文字。');
-  return withText(draft, [draft.prompt.trimEnd(), addition].filter(Boolean).join('\n'));
+  const raw=draft.prompt.trimEnd(), {body}=splitPromptCommandTail(raw);
+  return withText(draft, appendBeforePromptCommands(raw, (body ? '\n' : '') + addition));
 }
 export function withoutRef(draft, index) {
   if (!Number.isInteger(index) || index < 0 || index >= draft.refs.length) return draft;

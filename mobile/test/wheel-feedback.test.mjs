@@ -43,7 +43,7 @@ test('new Android bridge carries each wheel ID and the app sound flag; legacy br
   assert.equal(calls.at(-1),'old-detent');
 });
 
-test('shipped ratchet transient is short, quiet PCM with a zeroed attack/tail and no sustained tone',()=>{
+test('shipped ratchet is a strong but brief three-contact PCM transient with headroom and no sustained tone',()=>{
   const wave=readFileSync(new URL('../android/app/src/main/res/raw/studio_wheel_detent.wav',import.meta.url));
   assert.equal(wave.toString('ascii',0,4),'RIFF');
   assert.equal(wave.readUInt32LE(4),wave.length-8);
@@ -57,11 +57,13 @@ test('shipped ratchet transient is short, quiet PCM with a zeroed attack/tail an
   const samples=Array.from({length:(wave.length-44)/2},(_,i)=>wave.readInt16LE(44+2*i)/32768);
   const peak=xs=>Math.max(...xs.map(Math.abs));
   const rms=xs=>Math.sqrt(xs.reduce((s,x)=>s+x*x,0)/xs.length);
-  assert.equal(samples.length/48,27);
+  assert.equal(samples.length/48,43);
   assert.equal(samples[0],0);
   assert.equal(samples.at(-1),0);
-  assert.ok(peak(samples)>.44 && peak(samples)<.48,'short contact has headroom without attenuating it into the noise floor');
+  assert.ok(peak(samples)>.74 && peak(samples)<.78,'gear impact is audible while keeping headroom');
+  assert.ok(rms(samples)>.105 && rms(samples)<.125,'do not regress to the previous overly faint transient');
   assert.ok(peak(samples.slice(0,4))<.025);
-  assert.ok(rms(samples.slice(240,430))>.015,'there is a short second contact');
+  const impact=rms(samples.slice(0,240)), seat=rms(samples.slice(322,562)), rebound=rms(samples.slice(634,874));
+  assert.ok(impact>seat && seat>rebound && rebound>.08,'three distinct, increasingly damped contacts');
   assert.ok(peak(samples.slice(-240))<.001,'the last 5 ms are effectively silent');
 });

@@ -15,9 +15,10 @@ async function mount(t,module,path,props,native={}){
   const Component=loadSource(rn,path)[module];
   let root;await act(async()=>{root=renderer.create(h(Component,props));});
   t.after(()=>act(async()=>root.unmount()));
+  const nodes=id=>root.root.findAll(n=>typeof n.type==='string'&&n.props.testID===id);
   const get=id=>{
-    const nodes=root.root.findAll(n=>typeof n.type==='string'&&n.props.testID===id);
-    assert.equal(nodes.length,1,id);return nodes[0];
+    const hits=nodes(id);
+    assert.equal(hits.length,1,id);return hits[0];
   };
   const image=()=>{
     const nodes=root.root.findAllByType('Image').filter(n=>n.props.onLoad);
@@ -30,7 +31,20 @@ async function mount(t,module,path,props,native={}){
   };
   const touch=(name,...values)=>emit('zoom-photo-touch',name,touches(...values));
   const matrix=()=>({scale:styleOf(image().props.style).transform[0].scale,offset:image().parent.props.style.transform.map(x=>Object.values(x)[0])});
-  return {root,get,image,open,emit,touch,matrix,update:props=>act(async()=>root.update(h(Component,props)))};
+  return {root,get,nodes,image,open,emit,touch,matrix,update:props=>act(async()=>root.update(h(Component,props)))};
+}
+
+const galleryPhoto=(id,prompt,model=id)=>({...work,id,prompt,model,media:{...work.media,file:`${id}.jpg`,uri:`file:///studio/${id}.jpg`,thumb:`file:///studio/${id}-thumb.jpg`}});
+const albumEntry=item=>({item,uri:item.media.thumb,thumb:item.media.thumb,originalUnavailable:false});
+function liveAlbum(initial){
+  const listeners=new Set();let entries=initial.map(albumEntry);
+  return {getSnapshot:()=>entries,subscribe:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},
+    set:next=>act(async()=>{entries=next.map(albumEntry);listeners.forEach(fn=>fn());})};
+}
+async function horizontal(v,dx,dy=0){
+  await v.touch('onResponderGrant',[0,150,110]);
+  await v.touch('onResponderMove',[0,150+dx/2,110+dy/2]);
+  await v.emit('zoom-photo-touch','onResponderRelease',event({changedTouches:[point(0,150+dx,110+dy)]}));
 }
 
 test('同时双指按距离缩放，以偏心焦点定位并允许双指平移；抬起一指无跳变',async t=>{
@@ -141,4 +155,113 @@ test('原图 URI 缺失时直接显示只读缩略图，同地址不能当作独
   assert.doesNotMatch(v.get('viewer-original-unavailable').props.children.join(''),/缩略图/);
   assert.equal(v.image().props.source,undefined);
   assert.equal(v.get('viewer-share').props.disabled,true);
+});
+
+test('从非首张进入，按可见顺序和边界切图、只挂当前原图及其资料和动作',async t=>{
+  const [a,b,c]=[galleryPhoto('a','第一张的描述'),galleryPhoto('b','第二张的描述'),galleryPhoto('c','第三张的描述','当前模型')];
+  const album=liveAlbum([a,b,c]),calls=[],record=name=>async value=>calls.push([name,value]);
+  const v=await mount(t,'default','ui/Viewer.js',{item:b,media:b.media,album,onClose:()=>{},onEdit:record('edit')},
+    {exportImage:record('export'),shareImage:record('share'),copyImage:record('copy')});
+  const position=()=>v.get('viewer-album-position').props.children;
+  const disabled=id=>v.get(id).props.accessibilityState.disabled;
+  const current=async(item,count)=>{
+    assert.equal(v.image().props.source.uri,item.media.uri);
+    assert.equal(position(),count);
+    assert.equal(v.get('viewer-prompt-summary').props.children,item.prompt);
+    await v.open('viewer-image-frame');
+    assert.equal(v.get('zoom-photo-touch').props.accessibilityValue.text,'100%');
+  };
+  await current(b,'2 / 3');
+  const staleExport=v.get('viewer-export').props.onPress,oldDecode=v.image().props.onLoad;
+  await horizontal(v,104);
+  assert.equal(disabled('viewer-previous'),true);
+  await current(a,'1 / 3');
+  await horizontal(v,104);assert.equal(position(),'1 / 3','no wrap at the beginning');
+  await horizontal(v,-104);await current(b,'2 / 3');
+  await v.emit('viewer-next','onPress');
+  assert.equal(disabled('viewer-next'),true);
+  assert.equal(disabled('viewer-continue'),true,'replacement must decode first');
+  await act(async()=>{await staleExport();oldDecode(event({source:{width:800,height:400}}));});
+  assert.equal(disabled('viewer-continue'),true,'late decode belongs to the old rendered instance');
+  assert.deepEqual(calls,[]);
+  await current(c,'3 / 3');await horizontal(v,-104);assert.equal(position(),'3 / 3','no wrap at the end');
+  assert.match(v.get('viewer-work-byline').props.children,/当前模型/);
+  const softTheme=loadSource(makeRN({}).rn,'ui/goTheme.js').goTheme('mist',false);
+  assert.equal(styleOf(v.get('viewer-continue-face').props.style).backgroundColor,softTheme.on);
+  assert.notEqual(softTheme.on,softTheme.accent,'the continue face must not use the solid primary color');
+  assert.equal(styleOf(v.get('viewer-continue').props.style).minHeight,48);
+  for(const id of ['export','share','copy','continue'])await v.emit(`viewer-${id}`,'onPress');
+  assert.deepEqual(calls,[['export',c.media.file],['share',c.media.file],['copy',c.media.file],['edit',c]]);
+});
+
+test('适屏单指横滑与竖向、缩放平移、多指和中断互斥，单张不会循环',async t=>{
+  const a=galleryPhoto('only-a','A'),b=galleryPhoto('only-b','B'),album=liveAlbum([a,b]);
+  const v=await mount(t,'default','ui/Viewer.js',{item:a,media:a.media,album,onClose:()=>{}});
+  const position=()=>v.get('viewer-album-position').props.children;
+  await v.open('viewer-image-frame');
+  await horizontal(v,-25);assert.equal(position(),'1 / 2','drag shorter than the page threshold');
+  await v.touch('onResponderGrant',[0,180,80]);
+  await v.touch('onResponderMove',[0,175,112]);
+  await v.touch('onResponderMove',[0,35,116]);
+  await v.emit('zoom-photo-touch','onResponderRelease',event({changedTouches:[point(0,35,116)]}));
+  assert.equal(position(),'1 / 2','a vertical gesture cannot change axes late');
+  await v.emit('viewer-zoom','onPress');
+  await horizontal(v,-114);assert.equal(position(),'1 / 2');assert.equal(v.matrix().scale,2);assert.ok(v.matrix().offset[0]<0);
+  await v.emit('viewer-zoom','onPress');
+  await v.touch('onResponderGrant',[0,140,110]);
+  await v.touch('onResponderStart',[0,140,110],[1,160,110]);
+  await v.touch('onResponderMove',[0,110,110],[1,190,110]);assert.equal(v.matrix().scale,4);
+  await v.touch('onResponderMove',[0,140,110],[1,160,110]);assert.equal(v.matrix().scale,1);
+  await v.touch('onResponderEnd',[0,140,110]);await v.touch('onResponderMove',[0,25,110]);
+  await v.emit('zoom-photo-touch','onResponderRelease',event({changedTouches:[point(0,25,110)]}));
+  assert.equal(position(),'1 / 2','pinch-to-fit with one remaining finger cannot page');
+  await v.touch('onResponderGrant',[0,180,80]);await v.touch('onResponderMove',[0,40,80]);
+  await v.emit('zoom-photo-touch','onResponderTerminate');await v.emit('zoom-photo-touch','onResponderRelease');
+  assert.equal(position(),'1 / 2','cancelled responders cannot page');
+  await album.set([a]);await horizontal(v,-115);
+  assert.equal(position(),'1 / 1');
+  for(const id of ['viewer-previous','viewer-next'])assert.equal(v.get(id).props.accessibilityState.disabled,true);
+});
+
+test('同 ID 刷新重绑图和动作，删除/清空后不允许旧回调或异步动作串图',async t=>{
+  const [a,b,c]=[galleryPhoto('refresh-a','A'),galleryPhoto('refresh-b','B'),galleryPhoto('refresh-c','C')],album=liveAlbum([a,b,c]);
+  const calls=[];let finishShare;
+  const v=await mount(t,'default','ui/Viewer.js',{item:b,media:b.media,album,onClose:()=>{},onEdit:value=>calls.push(['edit',value])},
+    {exportImage:async file=>calls.push(['export',file]),shareImage:file=>{calls.push(['share',file]);return new Promise(resolve=>{finishShare=resolve;});}});
+  await v.open('viewer-image-frame');
+  const staleExport=v.get('viewer-export').props.onPress,staleContinue=v.get('viewer-continue').props.onPress;
+  const b2={...b,prompt:'刷新描述',media:{...b.media,file:'replacement.jpg',uri:'file:///studio/replacement.jpg'}};
+  await album.set([a,b2,c]);
+  assert.equal(v.get('viewer-prompt-summary').props.children,'刷新描述');
+  assert.equal(v.image().props.source.uri,b2.media.uri);
+  assert.equal(v.get('viewer-share').props.disabled,true);
+  await act(async()=>{await staleExport();await staleContinue();});assert.deepEqual(calls,[]);
+  await v.open('viewer-image-frame');
+  let sharing;await act(async()=>{sharing=v.get('viewer-share').props.onPress();});
+  assert.equal(v.get('viewer-next').props.disabled,true);
+  await album.set([a,c]);
+  assert.match(v.get('viewer-missing-work').props.children,/不可用/);
+  assert.equal(v.nodes('viewer-export').length,0);assert.equal(v.nodes('viewer-continue').length,0);
+  await v.emit('viewer-next','onPress');assert.ok(v.get('viewer-missing-work'),'pending share locks navigation');
+  await act(async()=>{finishShare(true);await sharing;});
+  await v.emit('viewer-next','onPress');assert.equal(v.image().props.source.uri,c.media.uri);
+  await album.set([]);
+  assert.equal(v.get('viewer-album-position').props.children,'0 / 0');assert.equal(v.nodes('viewer-tools').length,0);
+  assert.deepEqual(calls,[['share',b2.media.file]]);
+});
+
+test('原图与缩略图双双解码失败时提示不阻挡切去下一张',async t=>{
+  const a=galleryPhoto('broken','打不开'),b=galleryPhoto('healthy','可读取');
+  const album=liveAlbum([a,b]);
+  const v=await mount(t,'default','ui/Viewer.js',{item:a,media:a.media,album,onClose:()=>{}});
+  await v.emit('viewer-image-frame','onLayout',event({layout:{width:300,height:220}}));
+  await act(async()=>v.image().props.onError());
+  assert.equal(v.image().props.source.uri,a.media.thumb);
+  await v.emit('viewer-image-frame','onLayout',event({layout:{width:300,height:220}}));
+  await act(async()=>v.image().props.onError());
+  assert.equal(v.get('zoom-photo-error').props.pointerEvents,'none');
+  assert.equal(v.get('zoom-photo-touch').props.accessible,false);
+  assert.equal(v.get('viewer-share').props.disabled,true);
+  await horizontal(v,-104);
+  assert.equal(v.image().props.source.uri,b.media.uri);
 });

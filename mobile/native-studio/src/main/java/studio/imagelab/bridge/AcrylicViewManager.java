@@ -27,6 +27,10 @@ public final class AcrylicViewManager extends SimpleViewManager<AcrylicView> {
         view.setShadowDepth(value);
     }
 
+    @ReactProp(name = "lifted", defaultBoolean = false) public void setLifted(AcrylicView view, boolean value) {
+        view.setLifted(value);
+    }
+
     @ReactProp(name = "layer") public void setLayer(AcrylicView view, String value) {
         view.setLayer(value);
     }

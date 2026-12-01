@@ -42,8 +42,8 @@ foreach ($density in 1..4) {
         Assert-Near "$name center alpha" $sample.Center $center 0
         Assert-Near "$name corner alpha" $sample.Corner 0 0
         if ($variant -eq 'fill') { continue }
-        $expected = if ($variant -eq 'edge') { 2 } else { 1 }
-        Assert-Near "$name stroke width" $sample.Width $expected 0.15
+        $expected = if ($variant -eq 'edge') { 1 } else { 0.5 }
+        Assert-Near "$name stroke width" $sample.Width $expected 0.10
         $widths[$variant] = $sample.Width
         if ($BeforePath) {
             $before = Get-MaskSample (Join-Path $BeforePath $name) $density
@@ -54,5 +54,5 @@ foreach ($density in 1..4) {
             Write-Output ('{0}: {1:F3} / 24' -f $name, $sample.Width)
         }
     }
-    Assert-Near "${density}x contrast rim per side" (($widths.edge - $widths.outline) / 2) 0.5 0.12
+    Assert-Near "${density}x contrast rim per side" (($widths.edge - $widths.outline) / 2) 0.25 0.07
 }

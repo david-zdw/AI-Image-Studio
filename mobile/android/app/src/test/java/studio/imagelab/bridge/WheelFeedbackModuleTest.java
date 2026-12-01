@@ -37,11 +37,13 @@ public final class WheelFeedbackModuleTest {
         final Runnable callback;
         boolean loaded;
         int plays;
+        int lastStoppedStream;
         int closes;
         Sample(Runnable callback) { this.callback = callback; }
         void finishLoad() { loaded = true; callback.run(); }
         @Override public boolean ready() { return loaded; }
         @Override public int play() { return ++plays; }
+        @Override public void stop(int streamId) { lastStoppedStream = streamId; }
         @Override public void close() { closes++; }
     }
 
@@ -94,7 +96,7 @@ public final class WheelFeedbackModuleTest {
         SystemClock.sleep(40);
         s.finishLoad();
         assertEquals(1, s.plays); // Only audio is recovered, with no second haptic.
-        SystemClock.sleep(63);
+        SystemClock.sleep(59);
         module.detentFromWheel("focal", true); drainUi();
         assertEquals(1, s.plays); // Also rate-limited from actual deferred playback.
         tick();
@@ -216,6 +218,22 @@ public final class WheelFeedbackModuleTest {
         assertEquals(3, samples.size());
     }
 
+    @Test public void closingPanelStopsLastStreamAndReopeningKeepsTheSampleWarmAndRateLimited() {
+        Sample s = openPanel();
+        s.finishLoad();
+        tick();
+        assertEquals(1, s.plays);
+        module.release(); drainUi();
+        assertEquals(1, s.lastStoppedStream);
+        assertEquals(0, s.closes);
+        module.prepareWithSound(true); drainUi();
+        module.detentFromWheel("camera", true); drainUi();
+        assertEquals(1, s.plays);
+        tick();
+        assertEquals(1, samples.size());
+        assertEquals(2, s.plays);
+    }
+
     @Test public void audioInitializationFailureDoesNotDisableHapticsOrRetryEveryTick() {
         failLoad = true;
         context.onHostResume(host.get());
@@ -239,7 +257,7 @@ public final class WheelFeedbackModuleTest {
     private int lastHaptic() { return shadowOf(hapticView).lastHapticFeedbackPerformed(); }
     private void sentinelHaptic() { hapticView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); }
     private void drainUi() { shadowOf(Looper.getMainLooper()).idle(); }
-    private void tick() { SystemClock.sleep(64); module.detentFromWheel("aperture", true); drainUi(); }
+    private void tick() { SystemClock.sleep(60); module.detentFromWheel("aperture", true); drainUi(); }
     private void tickWithoutHaptics() {
         sentinelHaptic(); tick();
         assertEquals(HapticFeedbackConstants.LONG_PRESS, lastHaptic());

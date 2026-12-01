@@ -30,7 +30,7 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest=Config.NONE,sdk=28)
 public class ImageLinkExpiryTest {
-    private static final String HOST="expiry-jobs.studio.test", CDN="expiry-cdn.studio.test", KEY="offline-fixture-key";
+    private static final String HOST="expiry-jobs.studio.test", CDN="expiry-cdn.studio.test", KEY="public-offline-fixture-key";
     private static final String STATUS="/check/same", GENERATE="/v1/images/generations";
     private static final byte[] IMAGE=Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kS1cAAAAASUVORK5CYII=");
     private MockWebServer server;
@@ -147,17 +147,19 @@ public class ImageLinkExpiryTest {
     }
 
     @Test public void refusesUnsafeOrMissingStatusAndOrdinaryPermissionOrMissingPath()throws Exception{
-        String[] states={null,cdn+STATUS,"http://"+HOST+STATUS,STATUS,STATUS,STATUS};
         int[] codes={410,410,410,401,403,404};
         String[] replies={"","","","{\"error\":{\"code\":\"ExpiredToken\"}}","{\"message\":\"Access denied\"}","not found"};
-        for(int i=0;i<states.length;i++){
-            server.enqueue(link(origin+"/image.png","same-job",states[i]));
+        for(int i=0;i<codes.length;i++){
+            String status=STATUS+"/"+i,image="/image-"+i+".png",remote="receipt-"+i;
+            String address=i==0?null:i==1?cdn+status:i==2?"http://"+HOST+status:status;
+            server.enqueue(link(origin+image,remote,address));
             server.enqueue(new MockResponse().setResponseCode(codes[i]).setBody(replies[i]));
-            String id=submit();request("POST",GENERATE,"Bearer "+KEY);request("GET","/image.png","Bearer "+KEY);idle();
+            String id=submit();request("POST",GENERATE,"Bearer "+KEY);request("GET",image,"Bearer "+KEY);idle();
             JSONObject row=journal.job(id);assertEquals(JobLedger.DOWNLOADING,row.getString("phase"));
-            assertFalse(row.has("expiredUrlHash"));assertNull(journal.artwork(id));
+            assertEquals(remote,row.getString("remoteId"));assertEquals(origin+image,row.getString("url"));
+            assertEquals(i>=3,JobLedger.hasStatusUrl(row));assertTrue(row.getBoolean("autoBlocked"));
+            assertFalse(row.has("expiredUrlHash"));assertNull(journal.artwork(id));count((i+1)*2);
         }
-        count(states.length*2);
     }
 
     @Test public void coldOwnerResumesDurableRefreshAndDoesNotPostOrRedownloadOldLink()throws Exception{

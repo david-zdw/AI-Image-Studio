@@ -4,7 +4,7 @@
 
 **雾青生图工作台**是一款独立的 Android 图像生成客户端。写好描述、选好参考图和通道，每一笔都由你确认；生成时可以返回首页继续写下一张。界面沿用雾青配色、轻磨砂和柔光。
 
-[下载 Android ARM64 公开预览版](https://github.com/david-zdw/AI-Image-Studio/releases/tag/v0.14.0-public-preview) · [从源码构建](docs/BUILD.md) · [来源与第三方声明](docs/CREDITS.md)
+[下载 Android ARM64 公开预览版](https://github.com/david-zdw/AI-Image-Studio/releases/tag/v0.18.0-public-preview) · [从源码构建](docs/BUILD.md) · [来源与第三方声明](docs/CREDITS.md)
 
 ## 上手
 
@@ -16,7 +16,8 @@
 
 - **独立运行。** React Native + Android 原生实现；手机不依赖电脑、DSH、Metro 或 Google Play 服务。在线生成仍需要有效的通道和网络。支持 Agnes、OpenAI、Grok、MiniMax、Seedream、Gemini 及 OpenAI 兼容接口；参数和可用模型取决于对应服务。
 - **作品留在本机。** 草稿、作品记录和用户导入的资源位于应用私有存储；按通道和服务地址隔离凭据，由 Android Keystore 保护。只有主动提交才把本单提示词和参考图发送给所选服务。打开可选外部灵感来源会单独联网。
-- **后台不重新下单。** 原生任务能通过已保存的回执查原单、取回原图或完成本地入册。不保证系统杀掉进程后还能收到无回执的同步结果；这种情形显示「待核实」，不会自动再次生成。
+- **长单不用守着结果页。** 上游直接回图时，原生服务用同一次连接最多等待 15 分钟；上游返回可信查询地址时，应用按回执和服务端建议间隔查原单，图一就绪便下载到本机。系统强行停止或网关断开后，如果既没有回执也没有原图地址，任务会标为「待核实」，**不会自动重下付费单**。
+- **常用提示词可以复用。** 首页的提示词指令可以保存自定义风格；失败任务可先看原因，再决定查原单，还是明确确认一次新生成。
 - **公开版词库。** 随包提供本项目编写的离线示例。未附第三方整套提示词、原图包、用户作品或设计参考截图；可通过系统选择器自行导入有使用权的 JSON 或 ZIP。
 
 ### 镜头预览
@@ -27,7 +28,7 @@
 | :---: | :---: | :---: |
 | ![18 mm 窗边静物](mobile/src/assets/lens-preview/window_18_deep.jpg) | ![50 mm 窗边静物](mobile/src/assets/lens-preview/window_50_middle.jpg) | ![100 mm 窗边静物](mobile/src/assets/lens-preview/window_100_open.jpg) |
 
-**与原试用版并排安装。** 公开版包名为 `studio.imagelab.mobile.publicpreview`，不是旧试用版的覆盖更新；不会迁移或删除旧版作品、草稿和 Key。下载 APK 前，可核对发布页提供的 SHA-256。
+**升级公开版不用卸载。** 从 GitHub 的 0.14 公开预览版升级时，安装新版 APK 并选「更新」。公开版包名为 `studio.imagelab.mobile.publicpreview`，可与原私有试用版并排安装；不会读取、迁移或删除私有版的作品、草稿和 Key。下载后可核对发布页提供的 SHA-256。
 
 ## 致谢
 

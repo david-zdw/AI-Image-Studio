@@ -12,4 +12,4 @@ python mobile/tools/bake-lens-preview.py
 
 该命令输出 `mobile/src/assets/lens-preview/window_*.jpg`、Metro 静态索引 `mobile/src/assets/lens-preview/frames.js` 和测试拼图 `mobile/tools/lens-preview/contact-sheet.jpg`。
 
-像素回归：`python mobile/tools/lens-preview/test-optics.py`。组件挂载测试（在 `mobile/` 下运行）：`node --test test/lens-preview09.test.mjs`。
+像素回归：`python mobile/tools/lens-preview/test-optics.py`。组件挂载测试：按[构建说明](../../../docs/BUILD.md#测试)设置外部守护器，在 `mobile/` 下运行 `python tools/run-guarded-tests.py --evidence ../out/lens-first lens-preview09.test.mjs`。

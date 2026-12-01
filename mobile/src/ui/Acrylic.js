@@ -4,6 +4,7 @@ import {Platform, requireNativeComponent, StyleSheet, UIManager, View} from 'rea
 // Expanded shadow sibling; keep in sync with AcrylicMaterial.SHADOW_OUTSET_DP.
 export const ACRYLIC_SHADOW_OUTSET = 32;
 export const ACRYLIC_CONTACT_OUTSET = 8;
+export const ACRYLIC_COMPACT_CONTACT_OUTSET = ACRYLIC_CONTACT_OUTSET / 2;
 const name = 'StudioAcrylicView';
 const NativeAcrylic = Platform.OS === 'android' && typeof requireNativeComponent === 'function' &&
   typeof UIManager?.getViewManagerConfig === 'function' && UIManager.getViewManagerConfig(name)
@@ -19,7 +20,7 @@ const palettes = {
     primary:['#8d6636','#ccac87'], thumb:['#f2e6d9','#4c3a25'], ink:'#28221a', shadow:'#201302'},
 };
 const tones = {mist:'mist', daiqing:'daiqing', amber:'amber', slate:'daiqing', sand:'amber'};
-const knownVariant = new Set(['panel','primary','dock','sheet','button','thumb','ambient','shadow','contactShadow']);
+const knownVariant = new Set(['panel','primary','dock','sheet','button','thumb','ambient','shadow','contactShadow','compactContactShadow']);
 const bodyAlpha = {panel:['b8','0f'], button:['a8','12']};
 const strokeAlpha = {panel:['0f','1e'], primary:['1f','14'], dock:['14','17'], sheet:['12','14'],
   button:['12','14'], thumb:['0f','12']};
@@ -28,7 +29,7 @@ const hidden = {
   importantForAccessibility:'no-hide-descendants',
 };
 
-export default function AcrylicLayer({variant = 'panel', tone = 'mist', dark = false, radius = 0, shadowDepth, style, layer}) {
+export default function AcrylicLayer({variant = 'panel', tone = 'mist', dark = false, radius = 0, shadowDepth, style, layer, lifted = false}) {
   const mode = dark ? 1 : 0;
   const corner = Number.isFinite(radius) ? Math.max(0, radius) : 0;
   const fill = [StyleSheet.absoluteFillObject, style];
@@ -36,12 +37,14 @@ export default function AcrylicLayer({variant = 'panel', tone = 'mist', dark = f
   const toneKey = Object.prototype.hasOwnProperty.call(tones,tone) ? tones[tone] : 'mist';
   const depth = Number.isFinite(shadowDepth) ? Math.max(0, Math.min(1, shadowDepth)) : 1;
   const part = material === 'panel' && (layer === 'face' || layer === 'edge') ? layer : undefined;
+  const contact = material === 'contactShadow' || material === 'compactContactShadow';
   if (NativeAcrylic) {
-    const shadowProps = material === 'shadow' || material === 'contactShadow' ? {shadowDepth:depth} : null;
-    return <NativeAcrylic {...hidden} {...shadowProps} variant={material} tone={toneKey} dark={dark} radius={corner} layer={part} style={fill}/>;
+    const shadowProps = material === 'shadow' || contact ? {shadowDepth:depth} : null;
+    const liftProps = material === 'compactContactShadow' && lifted ? {lifted:true} : null;
+    return <NativeAcrylic {...hidden} {...shadowProps} {...liftProps} variant={material} tone={toneKey} dark={dark} radius={corner} layer={part} style={fill}/>;
   }
   // The contact blur needs native gradients. Leave it clear in a static preview, never a hard ring.
-  if (material === 'contactShadow') return null;
+  if (contact) return null;
   const palette = palettes[toneKey];
   if (material === 'shadow') {
     // No filter in the fallback: 1dp outside line, no opaque center or raised platform frame.

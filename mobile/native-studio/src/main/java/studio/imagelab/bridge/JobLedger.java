@@ -56,8 +56,11 @@ final class JobLedger {
                 ||DOWNLOADING.equals(phase)||"download".equals(phase)){
             if(hasImageUrl(row))return row.put("phase",DOWNLOADING);
             if(hasStatusUrl(row))return row.put("phase",REMOTE);
-            if(RemoteReply.validId(row.optString("remoteId")))return row.put("phase",REMOTE)
-                    .put("error",RemoteReply.NO_STATUS);
+            if(RemoteReply.validId(row.optString("remoteId"))){
+                row.put("phase",REMOTE);
+                if(!row.has("error"))row.put("error",RemoteReply.NO_STATUS);
+                return row;
+            }
             if(UNKNOWN.equals(phase)&&row.has("error"))return row;
             return row.put("phase",UNKNOWN).put("error","应用进程已停止，无法确认服务商是否接单或计费；不会自动重发。");
         }

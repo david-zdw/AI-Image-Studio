@@ -111,7 +111,7 @@ test('queued confirmation moves the ticket durably before the process owner send
   const journal=readFileSync(join(dir,'Journal.java'),'utf8'),http=readFileSync(join(dir,'StudioHttp.java'),'utf8'),bridge=readFileSync(join(dir,'StudioModule.java'),'utf8'),jobs=readFileSync(join(dir,'StudioJobs.java'),'utf8');
   assert.match(journal,/updates\.put\(JobLedger\.KEY,[\s\S]*updates\.put\(WaitingOrders\.QUEUE_KEY,waiting\.removeForJobLocked\(ticket,plan\)\);\s*commit\(updates/);
   assert.match(http,/POST_BUDGET=15\*60_000L/);
-  assert.match(http,/journal\.transition\(id,JobLedger\.QUEUED,sending\);[\s\S]*try\(Response r=jobCall\(req,POST_BUDGET,work\)\)/);
+  assert.match(http,/journal\.transition\(id,JobLedger\.QUEUED,sending\);[\s\S]*try\(TransferWakeLock hold=work\.keepTransferAwake\(POST_BUDGET\);Response r=jobCall\(req,POST_BUDGET,work\)\)/);
   assert.match(bridge,/void cancelWaiting\(String ticket,Promise p\)\{run\(store/);
   assert.match(bridge,/void generateQueued\(String raw,String meta,String ticket,Promise p\)\{run\(store/);
   assert.match(jobs,/PARALLEL=3/);

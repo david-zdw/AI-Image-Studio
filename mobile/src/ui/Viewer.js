@@ -1,7 +1,8 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {Image,Keyboard,KeyboardAvoidingView,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,useWindowDimensions,View} from 'react-native';
 import {AppDialog,useAppDialog} from './AppDialog';
-import {GoSheetHost} from './GoSheet';
+import {GoSheetHost,useGoSheetActionGuard} from './GoSheet';
+import {GenerateActionKey} from './FloatingActionKey';
 import * as api from '../bridge/studio';
 import {getProvider} from '../core/providers';
 import {Action,Field,Frost,IconButton,Label,Note,Type,useInk} from './kit';
@@ -35,13 +36,67 @@ function AnnotationImage({source,blocked,points,index,onPoint,onSelect,width,hei
   </View>;
 }
 
-export default function Viewer({media,item,initialMark=false,onClose,onEdit,onUse,onMark,onSample,onDelete,onPick,dialog:externalDialog}){
-  const ownDialog=useAppDialog(),dialog=externalDialog||ownDialog,modalBack=useRef(null);
+const EMPTY_ALBUM=[],idleSubscribe=()=>()=>{},emptySnapshot=()=>EMPTY_ALBUM;
+const albumIndex=(list,id)=>list.findIndex(({item})=>item.id===id);
+const neighbor=(list,id,position,direction)=>{
+  const index=albumIndex(list,id);
+  return list[(index>=0?index+direction:Math.min(position,list.length)+(direction<0?-1:0))];
+};
+
+function AlbumControls({navigation,disabled=false}){
+  const t=useInk();
+  return <View testID="viewer-album-controls" style={v.albumRow}>
+    <IconButton name="back" label="上一张作品" testID="viewer-previous" disabled={disabled||!navigation.previous} onPress={()=>navigation.step(-1)}/>
+    <Text testID="viewer-album-position" accessibilityLiveRegion="polite" accessibilityLabel={navigation.index>=0?`第 ${navigation.index+1} 张，共 ${navigation.count} 张作品`:navigation.count?`当前作品不可用，共 ${navigation.count} 张可查看作品`:'没有可查看的作品'}
+      numberOfLines={1} style={[Type.caption,v.albumPosition,{color:t.muted}]}>{navigation.index>=0?`${navigation.index+1} / ${navigation.count}`:navigation.count?`— / ${navigation.count}`:'0 / 0'}</Text>
+    <IconButton name="right" label="下一张作品" testID="viewer-next" disabled={disabled||!navigation.next} onPress={()=>navigation.step(1)}/>
+  </View>;
+}
+
+export default function Viewer({media,item,album,onClose,dialog:externalDialog,...props}){
+  const ownDialog=useAppDialog(),dialog=externalDialog||ownDialog,modalBack=useRef(null),bodyBack=useRef(null),workLock=useRef(null);
+  const t=useInk(),list=useSyncExternalStore(album?.subscribe??idleSubscribe,album?.getSnapshot??emptySnapshot);
+  const [selected,select]=useState(()=>item?.id),activeId=useRef(selected),position=useRef(0);
+  const index=albumIndex(list,selected),entry=list[index];
+  useLayoutEffect(()=>{if(index>=0)position.current=index;},[index]);
+  const step=direction=>{
+    if(!album||workLock.current||activeId.current!==selected||dialog.request)return;
+    const next=neighbor(album.getSnapshot(),selected,position.current,direction);
+    if(!next)return;
+    activeId.current=next.item.id;select(next.item.id);
+  };
+  const navigation=album?{index,count:list.length,step,previous:!!neighbor(list,selected,position.current,-1),next:!!neighbor(list,selected,position.current,1)}:null;
+  const isCurrent=()=>{
+    if(!album)return true;
+    if(activeId.current!==selected||!entry)return false;
+    const latest=album.getSnapshot().find(record=>record.item.id===selected);
+    return latest?.item===entry.item&&latest.originalUnavailable===entry.originalUnavailable&&latest.thumb===entry.thumb;
+  };
+  const shownItem=album?entry?.item:item,shownMedia=album?entry?.item.media:media;
+  const exit=()=>{if(bodyBack.current)bodyBack.current();else onClose();};
+  // The modal/sheet host stays mounted across photo changes. Only the current
+  // photo's body and native decode state remount; the album never preloads them.
+  return <Modal visible transparent animationType={t.reduced?'none':'fade'} onRequestClose={()=>{if(!modalBack.current?.())exit();}} statusBarTranslucent={false} hardwareAccelerated>
+    <GoSheetHost reducedMotion={t.reduced} fluidMotion={t.fluid} modalBackRef={modalBack}>
+      {album&&!entry?<View style={[v.root,{backgroundColor:t.bg}]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+        <View style={v.top}><IconButton name="back" label="关闭全屏" onPress={onClose} testID="viewer-close"/><Text accessibilityRole="header" style={[Type.title,{color:t.ink}]}>本机作品</Text></View>
+        <AlbumControls navigation={navigation}/>
+        <View style={v.empty}><Text testID="viewer-missing-work" accessibilityLiveRegion="polite" style={[Type.body,{color:t.muted}]}>{list.length?'当前作品已不可用。':'没有可查看的作品。'}</Text></View>
+      </View>:<ViewerBody key={album?JSON.stringify([selected,shownMedia?.file,shownMedia?.uri,entry.thumb,entry.originalUnavailable]):'single'}
+        {...props} media={shownMedia} item={shownItem} entry={entry} navigation={navigation} isCurrent={isCurrent} onClose={onClose} dialog={dialog} bodyBack={bodyBack} workLock={workLock}/>}
+      <AppDialog dialog={dialog}/>
+    </GoSheetHost>
+  </Modal>;
+}
+
+function ViewerBody({media,item,entry,navigation,isCurrent,initialMark=false,onClose,onEdit,onUse,onMark,onSample,onDelete,onPick,dialog,bodyBack,workLock}){
+  const active=useGoSheetActionGuard();
   const t=useInk(),{height,width,fontScale}=useWindowDimensions(),file=media?.file,gif=media?.mime==='image/gif',marked=!!media?.isMarked;
   const original=mediaSource(media,true),originalUri=original?.uri;
-  const thumb=media?.thumb&&media.thumb!==originalUri?{uri:media.thumb}:undefined;
+  const thumb=entry?(entry.thumb?{uri:entry.thumb}:undefined):media?.thumb&&media.thumb!==originalUri?{uri:media.thumb}:undefined;
+  const prompt=typeof item?.prompt==='string'?item.prompt:'';
   const [originalLoad,setOriginalLoad]=useState(null);
-  const originalStatus=!originalUri?'error':originalLoad?.uri===originalUri?originalLoad.status:'loading';
+  const originalStatus=!originalUri||entry?.originalUnavailable?'error':originalLoad?.uri===originalUri?originalLoad.status:'loading';
   const originalReady=originalStatus==='ready',originalUnavailable=!!media&&originalStatus==='error';
   const originalStatusChanged=ready=>setOriginalLoad(previous=>previous?.uri===originalUri&&previous.status==='error'
     ?previous:{uri:originalUri,status:ready?'ready':'error'});
@@ -49,16 +104,21 @@ export default function Viewer({media,item,initialMark=false,onClose,onEdit,onUs
   const [marking,mark]=useState(initialMark&&canMark),[points,put]=useState([]),[index,select]=useState(-1),[detail,setDetail]=useState(false),[message,say]=useState(''),[busy,setBusy]=useState(''),[imageReady,imageStatus]=useState(false),[coordinates,setCoordinates]=useState(false),[x,setX]=useState('50'),[y,setY]=useState('50');
   const latch=useRef(null),uid=useRef(0),alive=useRef(true);
   const tight=width<360||height<600||fontScale>=1.35;
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  useLayoutEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const called=(name,fn,ok)=>async()=>{
-    if(latch.current)return;latch.current=name;setBusy(name);say('');
+    if(!alive.current||!isCurrent()||workLock.current)return;
+    const ticket={name};workLock.current=ticket;latch.current=ticket;setBusy(name);say('');
     try{const result=await fn();if(alive.current&&name==='export'&&result===false)say('已取消保存。');else if(ok&&alive.current&&result!==false)say(ok);}catch(e){if(alive.current)say(summarizeError(e));}
-    finally{latch.current=null;if(alive.current)setBusy('');}
+    finally{if(workLock.current===ticket)workLock.current=null;latch.current=null;if(alive.current)setBusy('');}
   };
   // The native thumbnail has already had EXIF orientation applied by the same path used to draw the submitted numbered copy.
   const annotationSource=thumb??original,previewSource=media?(originalUnavailable?thumb:original):sample;
   const title=item?'本机作品':marked?'编号副本':file?'参考原图':'云海边缘';
-  const originalAction=(name,fn,ok)=>originalReady?called(name,fn,ok):undefined;
+  const originalReadyRef=useRef(originalReady);
+  useLayoutEffect(()=>{originalReadyRef.current=originalReady;},[originalReady]);
+  const originalAction=(name,fn,ok)=>originalReady?()=>{if(originalReadyRef.current)return called(name,fn,ok)();}:undefined;
+  const step=direction=>{if(alive.current&&isCurrent()&&active())navigation?.step(direction);};
+  const controls=navigation&&{...navigation,step};
   const byline=item?[item.provider&&getProvider(item.provider)?.shortLabel,item.model,item.at!=null?dateLabel(item.at):null].filter(Boolean).join(' · '):'';
   const done=async()=>{
     if(!imageReady||!points.length)return;
@@ -83,21 +143,20 @@ export default function Viewer({media,item,initialMark=false,onClose,onEdit,onUs
     if(marking&&points.length){void dialog.show({title:'放弃未应用的标注？',message:'原图不会受影响。',cancelLabel:'继续标注',confirmLabel:'放弃标注',destructive:true}).then(ok=>{if(ok&&alive.current)leaveMark();});return;}
     if(marking){leaveMark();return;}onClose();
   };
-  const startMark=()=>{if(!canMark||!originalReady)return;imageStatus(false);mark(true);setDetail(false);say('');};
+  useLayoutEffect(()=>{bodyBack.current=exit;return()=>{if(bodyBack.current===exit)bodyBack.current=null;};});
+  const startMark=()=>{if(!alive.current||!isCurrent()||workLock.current||!canMark||!originalReadyRef.current)return;imageStatus(false);mark(true);setDetail(false);say('');};
   const cannotAdd=!!busy||!imageReady||points.length>=20;
-  // RN copies the activity's icon style when it shows an Android dialog. Keep its
-  // status bar undimmed and owned by the activity; the content below is opaque.
-  return <Modal visible transparent animationType={t.reduced?'none':'fade'} onRequestClose={()=>{if(!modalBack.current?.())exit();}} statusBarTranslucent={false} hardwareAccelerated>
-    <GoSheetHost reducedMotion={t.reduced} fluidMotion={t.fluid} modalBackRef={modalBack}>
-    <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={[v.root,{backgroundColor:t.bg}]} accessibilityViewIsModal onAccessibilityEscape={exit}>
+  return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={[v.root,{backgroundColor:t.bg}]} accessibilityViewIsModal onAccessibilityEscape={exit}>
       <View style={v.top}>
         <IconButton name="back" label={marking?'返回预览':'关闭全屏'} disabled={!!busy} onPress={exit} testID="viewer-close"/>
         <View style={v.flex}><Text accessibilityRole="header" style={[Type.title,{color:t.ink}]}>{marking?'编号标注':title}</Text><Text style={[Type.caption,{color:t.muted,marginTop:2}]}>{marking?'轻点图像，给改动位置编号':media?`${media.width} × ${media.height}   ·   ${String(media.mime||'').replace('image/','').toUpperCase()}`:'本地示例照片 · 未上传'}</Text></View>
         {!marking&&<IconButton name="info" label="图片详情与操作" expanded={detail} onPress={()=>setDetail(n=>!n)} testID="viewer-info"/>}
       </View>
+      {!marking&&controls&&<AlbumControls navigation={controls} disabled={!!busy}/>}
       {marking?<AnnotationImage source={annotationSource} blocked={!!busy} points={points} index={index} onPoint={add} onSelect={selectPoint} width={media?.width} height={media?.height} onReady={imageStatus}/>
-        :<ZoomPhoto source={previewSource} accessibilityLabel={`${originalUnavailable&&thumb?'缩略预览：':''}${item?.prompt?.trim()?.slice(0,120)||title}`} width={media?.width} height={media?.height}
-          style={v.frame} frameTestID="viewer-image-frame" buttonTestID="viewer-zoom" onReady={media&&!originalUnavailable?originalStatusChanged:undefined}/>}
+        :<ZoomPhoto source={previewSource} accessibilityLabel={`${originalUnavailable&&thumb?'缩略预览：':''}${prompt.trim().slice(0,120)||title}`} width={media?.width} height={media?.height}
+          style={v.frame} frameTestID="viewer-image-frame" buttonTestID="viewer-zoom" onReady={media&&!originalUnavailable?originalStatusChanged:undefined}
+          onPageSwipe={controls&&!busy?step:undefined}/>}
       {!marking&&originalUnavailable&&<Text testID="viewer-original-unavailable" accessibilityLiveRegion="polite" style={[Type.body,v.unavailable,{color:t.muted}]}>
         {thumb?'原图不可用。缩略图仅供预览。':'原图不可用。'} 无法保存、复制、分享或编辑原图。
       </Text>}
@@ -120,10 +179,14 @@ export default function Viewer({media,item,initialMark=false,onClose,onEdit,onUs
             {!!message&&<Note danger>{message}</Note>}
           </>:<>
             {item&&!detail&&<View style={{gap:2}}>
-              <Text testID="viewer-prompt-summary" numberOfLines={tight?1:2} style={[Type.body,{color:t.ink}]}>{item.prompt?.trim()||'未记录描述'}</Text>
+              <Text testID="viewer-prompt-summary" numberOfLines={tight?1:2} style={[Type.body,{color:t.ink}]}>{prompt.trim()||'未记录描述'}</Text>
               {!!byline&&<Text testID="viewer-work-byline" numberOfLines={1} style={[Type.caption,{color:t.muted}]}>{byline}</Text>}
             </View>}
-            <View style={[v.row,v.wrap]}>{file?<><Action text={item?'继续修改':'加入草稿'} icon={item?'pen':'plus'} kind="primary" style={v.primary} testID="viewer-continue" disabled={!!busy||!originalReady||(!item&&gif)} onPress={originalAction('use',()=>item?onEdit(item):onUse(media))}/><Action text="编号标注" icon="marker" disabled={!!busy||!canMark||!originalReady} testID="viewer-annotate" onPress={startMark}/></>:<><Action text="选本机照片" kind="primary" icon="image" style={v.primary} onPress={called('pick',onPick)} disabled={!!busy}/>{onSample&&<Action text="使用此示例" icon="plus" testID="viewer-use-sample" onPress={called('sample',onSample)} disabled={!!busy}/>}</>}</View>
+            <View style={[v.row,v.wrap]}>{file?<>
+              {item?<GenerateActionKey text="继续修改" icon="pen" style={v.continue} wrapLabel floating={false} testID="viewer-continue" disabled={!!busy||!originalReady} onPress={originalAction('use',()=>onEdit(item))}/>
+                :<Action text="加入草稿" icon="plus" kind="primary" style={v.primary} testID="viewer-continue" disabled={!!busy||!originalReady||gif} onPress={originalAction('use',()=>onUse(media))}/>}
+              <Action text="编号标注" icon="marker" disabled={!!busy||!canMark||!originalReady} testID="viewer-annotate" onPress={startMark}/>
+            </>:<><Action text="选本机照片" kind="primary" icon="image" style={v.primary} onPress={called('pick',onPick)} disabled={!!busy}/>{onSample&&<Action text="使用此示例" icon="plus" testID="viewer-use-sample" onPress={called('sample',onSample)} disabled={!!busy}/>}</>}</View>
             {marked&&<Label>编号副本不能再次标注。请回到未标注的原图，或在参考图列表里点「编号标注」。</Label>}
             {file&&<View style={v.actions}>{[['download','保存','export',()=>api.exportImage(file),Platform.OS==='android'&&Number(Platform.Version)<29?'已保存到所选位置。':'已保存到系统相册。'],['copy','复制图片','copy',()=>api.copyImage(file),'已复制图片。'],['share','分享','share',()=>api.shareImage(file),'已打开系统分享。']].map(([icon,text,n,fn,ok])=><Action key={n} kind="plain" text={text} icon={icon} compact testID={`viewer-${n}`} disabled={!!busy||!originalReady} onPress={originalAction(n,fn,ok)}/>)}</View>}
             {!!message&&<Note>{message}</Note>}
@@ -132,18 +195,15 @@ export default function Viewer({media,item,initialMark=false,onClose,onEdit,onUs
               {item?<>
                 {!!byline&&<Label>{byline}</Label>}
                 <Label>{item.parentId?'从已有作品续创':'首轮作品'} · 生成 {timeLabel(item.requestMs)} · 取回 {timeLabel(item.downloadMs)}</Label>
-                <Text selectable style={[Type.body,{color:t.ink}]}>{item.prompt}</Text>
-                <View style={v.actions}><Action text="复制描述" icon="text" kind="plain" disabled={!!busy} testID="viewer-copy-prompt" onPress={called('text',()=>api.copyText(item.prompt),'已复制描述。')}/><Action text="删除作品" icon="trash" kind="danger" disabled={!!busy} testID="viewer-delete" onPress={()=>onDelete(item)}/></View>
+                <Text selectable style={[Type.body,{color:t.ink}]}>{prompt}</Text>
+                <View style={v.actions}><Action text="复制描述" icon="text" kind="plain" disabled={!!busy} testID="viewer-copy-prompt" onPress={called('text',()=>api.copyText(prompt),'已复制描述。')}/><Action text="删除作品" icon="trash" kind="danger" disabled={!!busy} testID="viewer-delete" onPress={called('delete',()=>onDelete(item))}/></View>
               </>:<Label>{file?'图片保存在应用自己的文件区。手动提交生成才会上传草稿里的参考图。':'随应用内置的示例照片，不是模型生成结果，也不会自动作为参考上传。'}</Label>}
             </View>}
             {gif&&<Label>动图按原文件保存和分享；标注与参考需要静态图片。</Label>}
           </>}
         </ScrollView>
       </View>
-    </KeyboardAvoidingView>
-    <AppDialog dialog={dialog}/>
-    </GoSheetHost>
-  </Modal>;
+    </KeyboardAvoidingView>;
 }
 const v=StyleSheet.create({
   // Pins retain a high-contrast fixed pair on both themes.
@@ -152,5 +212,8 @@ const v=StyleSheet.create({
   unavailable:{paddingHorizontal:16,paddingVertical:6},
   pinTarget:{position:'absolute',width:48,height:48},pin:{position:'absolute',width:26,height:26,alignItems:'center',justifyContent:'center',borderColor:'white',borderWidth:2,borderRadius:13,backgroundColor:'#1e4836'},activePin:{backgroundColor:'#2c664d',borderColor:'#d9eed1',elevation:3},pinText:{color:'#fff',fontSize:12,fontWeight:'800'},
   tools:{borderTopLeftRadius:24,borderTopRightRadius:24,overflow:'hidden'},toolFrost:{borderBottomLeftRadius:0,borderBottomRightRadius:0},toolContent:{gap:8,paddingTop:12,paddingBottom:16},
-  row:{flexDirection:'row',alignItems:'center',gap:8},wrap:{flexWrap:'wrap'},primary:{flex:1,minWidth:118},actions:{flexDirection:'row',gap:6,flexWrap:'wrap'},detail:{paddingVertical:8,gap:7}
+  row:{flexDirection:'row',alignItems:'center',gap:8},wrap:{flexWrap:'wrap'},primary:{flex:1,minWidth:118},continue:{flexGrow:1,flexShrink:1,minWidth:112,maxWidth:'100%'},
+  actions:{flexDirection:'row',gap:6,flexWrap:'wrap'},detail:{paddingVertical:8,gap:7},
+  albumRow:{flexDirection:'row',alignItems:'center',paddingHorizontal:12},albumPosition:{flex:1,minWidth:0,textAlign:'center',fontVariant:['tabular-nums']},
+  empty:{flex:1,alignItems:'center',justifyContent:'center',padding:16}
 });

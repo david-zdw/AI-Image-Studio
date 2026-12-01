@@ -4,8 +4,8 @@ package studio.imagelab.bridge;
 final class AcrylicMaterial {
     private AcrylicMaterial() {}
 
-    static final int PANEL = 0, PRIMARY = 1, DOCK = 2, SHEET = 3, BUTTON = 4, THUMB = 5, AMBIENT = 6, SHADOW = 7, CONTACT = 8;
-    static final int SHADOW_OUTSET_DP = 32, CONTACT_OUTSET_DP = 8;
+    static final int PANEL = 0, PRIMARY = 1, DOCK = 2, SHEET = 3, BUTTON = 4, THUMB = 5, AMBIENT = 6, SHADOW = 7, CONTACT = 8, COMPACT_CONTACT = 9;
+    static final int SHADOW_OUTSET_DP = 32, CONTACT_OUTSET_DP = 8, COMPACT_CONTACT_OUTSET_DP = CONTACT_OUTSET_DP / 2;
     static final float HAIRLINE_DP = .5f, RIM_DP = .8f, RIM_FRACTION = .45f;
 
     static final int[][] SKY = {{0xebf1fe, 0x1d222c}, {0xe7f3fb, 0x1a232a}, {0xf7f0e7, 0x27211a}};
@@ -30,6 +30,7 @@ final class AcrylicMaterial {
             case "ambient": return AMBIENT;
             case "shadow": return SHADOW;
             case "contactShadow": return CONTACT;
+            case "compactContactShadow": return COMPACT_CONTACT;
             default: return PANEL;
         }
     }

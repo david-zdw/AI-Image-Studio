@@ -1,4 +1,4 @@
-import React,{useMemo,useRef,useState} from 'react';
+import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {FlatList,Image,Pressable,StyleSheet,Text,TextInput,useWindowDimensions,View} from 'react-native';
 import {getProvider} from '../core/providers';
 import {Action,Frost,Icon,IconButton,Note,Type,useInk} from './kit';
@@ -17,6 +17,22 @@ function workImage(item,failedUris){
   const {media}=item;
   if(media?.mime&&(typeof media.mime!=='string'||!/^image\//i.test(media.mime)))return null;
   return [media?.thumb,media?.uri].find(uri=>localImageUri(uri)&&!failedUris.has(uri));
+}
+
+// Results stays mounted behind its viewer. Publish the same filtered sequence
+// the grid actually uses, only after the grid commits; never retain it on unmount.
+function useResultAlbum(items){
+  const [store]=useState(()=>{
+    let snapshot=EMPTY;
+    const listeners=new Set();
+    return {
+      album:{getSnapshot:()=>snapshot,subscribe:listener=>{listeners.add(listener);return ()=>listeners.delete(listener);}},
+      publish(next){if(next!==snapshot){snapshot=next;listeners.forEach(listener=>listener());}},
+    };
+  });
+  useLayoutEffect(()=>{store.publish(items);},[items,store]);
+  useLayoutEffect(()=>()=>store.publish(EMPTY),[store]);
+  return store.album;
 }
 
 function WorkTile({item,uri,side,multi,selected,disabled,canView,onPress,onLongPress,onImageError}) {
@@ -65,12 +81,17 @@ export default function Results({history=EMPTY,jobs=EMPTY,pending=null,stage='',
     const byId=new Map();
     for(const item of history){
       const id=workId(item),uri=id&&workImage(item,failedUris);
-      if(uri&&!byId.has(id))byId.set(id,{item,uri,originalUnavailable:!localImageUri(item.media.uri)||failedUris.has(item.media.uri)});
+      if(uri&&!byId.has(id))byId.set(id,{item,uri,thumb:uri!==item.media.uri?uri:undefined,
+        originalUnavailable:!localImageUri(item.media.uri)||failedUris.has(item.media.uri)});
     }
     return byId;
   },[history,failedUris]);
   const items=useMemo(()=>[...photos.values()].filter(({item})=>!query||[item.prompt,item.model,item.provider,getProvider(words(item.provider))?.shortLabel].some(v=>words(v).toLowerCase().includes(query))),[photos,query]);
   const actions=useResultWorkActions({photos,active,resultsBackRef,onDeleteWorks,onShareWork,onCopyPrompt});
+  const album=useResultAlbum(items);
+  const openWork=onView&&((item)=>{
+    if(album.getSnapshot().some(entry=>entry.item===item))onView(item,album);
+  });
   const multi=actions.selection!==null,canMenu=!!(onDeleteWorks||onShareWork||onCopyPrompt);
   const width=Math.min(PAGE_WIDTH,viewport?.width||windowWidth),columns=width>=580?5:width>=420?4:3;
   const side=Math.max(1,Math.floor((width-2*SIDE-(columns-1)*GUTTER)/columns));
@@ -106,7 +127,7 @@ export default function Results({history=EMPTY,jobs=EMPTY,pending=null,stage='',
       automaticallyAdjustKeyboardInsets={false} scrollIndicatorInsets={{bottom:bottomClearance}} onScroll={onScroll} scrollEventThrottle={32}
       contentContainerStyle={[s.list,{paddingTop:8+(rows.length?stripHeight:0),paddingBottom:bottomClearance}]}
       renderItem={({item:{item,uri}})=><WorkTile item={item} uri={uri} side={side} multi={multi} selected={!!actions.selection?.has(item.id)} disabled={!active||actions.busy}
-        canView={!!onView} onPress={()=>actions.onPressPhoto(item.id,onView)} onLongPress={canMenu?()=>actions.onLongPress(item.id):undefined} onImageError={recordImageError}/>}/>
+        canView={!!onView} onPress={()=>actions.onPressPhoto(item.id,openWork)} onLongPress={canMenu?()=>actions.onLongPress(item.id):undefined} onImageError={recordImageError}/>}/>
     {!!rows.length&&<ResultTaskStrip rows={rows} ready={ready} busy={refreshing} onPending={onPending}
       onCancelQueued={onCancelQueued} onResumeQueued={onResumeQueued} viewportHeight={viewport?.height||windowHeight} bottomClearance={bottomClearance}
       fontScale={fontScale} width={width} hasWorks={items.length>0} scrolled={scrolled} onHeight={setStripHeight}/>}

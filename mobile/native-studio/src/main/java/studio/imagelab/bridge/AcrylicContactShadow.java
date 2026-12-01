@@ -20,14 +20,21 @@ final class AcrylicContactShadow {
     private final float[][] bounds = new float[8][4];
     private boolean ready;
 
-    void update(int width, int height, float density, float radiusDp, int tone, boolean dark, float depth) {
-        float l = CONTACT_OUTSET_DP * density, t = l, r = width - l, b = height - t;
+    void update(int width, int height, float density, float radiusDp, int tone, boolean dark, float depth,
+                boolean compact, boolean lifted) {
+        float spreadPx = density * (compact ? .5f : 1f);
+        boolean raised = compact && lifted;
+        // Direct the same short penumbra downward. The end of the fade remains 3.5dp
+        // from the real face at the bottom, closer on the other sides; no wider halo.
+        float drop = raised ? density : 0;
+        float l = (compact ? COMPACT_CONTACT_OUTSET_DP : CONTACT_OUTSET_DP) * density;
+        float t = l + drop, r = width - l, b = height - l + drop;
         ready = depth > 0 && r > l && b > t;
         if (!ready) return;
         float radius = Math.min(radiusDp * density, Math.min(r - l, b - t) * .5f);
         float x1 = l + radius, x2 = r - radius, y1 = t + radius, y2 = b - radius;
-        float under = Math.min(UNDERLAP_DP * density, radius), reach = REACH_DP * density;
-        float opacity = (dark ? .24f : .085f) * depth;
+        float under = Math.min(UNDERLAP_DP * spreadPx + drop, radius), reach = REACH_DP * spreadPx - drop;
+        float opacity = (raised ? (dark ? .40f : .20f) : (dark ? .24f : .085f)) * depth;
         int ink = shadow(tone, dark);
         int[] colors = new int[SAMPLES];
         int prefix = radius > under ? 2 : 0;

@@ -34,6 +34,21 @@ public final class ResourceModule extends ReactContextBaseJavaModule {
     private static void fail(Promise p,Exception e){String msg=e.getMessage();if(msg==null||msg.trim().isEmpty()||msg.contains("://")||msg.contains("/data/"))msg="资源不可用，请检查网络、文件格式或剩余空间";p.reject("library",msg.substring(0,Math.min(msg.length(),220)));}
     @ReactMethod public void getSfw(Promise p){p.resolve(context.getSharedPreferences("library-options",0).getBoolean("sfw",true));}
     @ReactMethod public void setSfw(boolean enabled,Promise p){context.getSharedPreferences("library-options",0).edit().putBoolean("sfw",enabled).apply();p.resolve(enabled);}
+    private final ExecutorService promptCommandsIO=Executors.newSingleThreadExecutor();
+    @ReactMethod public void loadPromptCommandStyles(Promise p){async(promptCommandsIO,p,()->
+        context.getSharedPreferences("prompt-command-styles",0).getString("styles-v1","[]"));}
+    @ReactMethod public void savePromptCommandStyles(String json,Promise p){async(promptCommandsIO,p,()->{
+        if(json==null||json.length()>4096)throw new IOException("无效的自定义风格");
+        org.json.JSONArray styles=new org.json.JSONArray(json);Set<String> names=new HashSet<>();
+        if(styles.length()>24)throw new IOException("自定义风格已达上限");
+        for(int i=0;i<styles.length();i++){
+            JSONObject entry=styles.getJSONObject(i);Object name=entry.opt("name"),weight=entry.opt("weight");
+            if(!(name instanceof String)||!((String)name).matches("[A-Za-z0-9_\\u3400-\\u4DBF\\u4E00-\\u9FFF][A-Za-z0-9_.\\u3400-\\u4DBF\\u4E00-\\u9FFF-]{0,31}")||!names.add((String)name)
+                ||!(weight instanceof Integer)||((Integer)weight)<0||((Integer)weight)>100)throw new IOException("无效的自定义风格");
+        }
+        if(!context.getSharedPreferences("prompt-command-styles",0).edit().putString("styles-v1",styles.toString()).commit())throw new IOException("未能保存自定义风格");
+        return "true";
+    });}
     private final ExecutorService favoriteIO=Executors.newSingleThreadExecutor();
     private static final int MAX_FAVORITE_BYTES=9*MB;
     private static final Set<String> DISCOVERY_SOURCES=new HashSet<>(Arrays.asList("storyboard","comfy","upma","navxd","canghe","motuart"));
